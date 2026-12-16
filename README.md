@@ -10,6 +10,10 @@ with three things changed: the dataset (Shakespeare → Lichess games), the enco
 character → one token per move), and what you do with it at the end (generate text → predict the
 next move of a game).
 
+> **The weights in `model/` right now are a placeholder**: a 1.2 M parameter model trained for 20
+> minutes on a laptop CPU, there so the page works. It plays real openings and then falls apart.
+> Train the full-size model on Colab (below) and replace the two files.
+
 ## How it works
 
 - **Data.** The [Lichess Elite Database](https://database.nikonoel.fr/): rated standard games where
@@ -34,12 +38,15 @@ calculate, so expect good openings and tactical blunders later on.
 | `gpt.js` | The model's forward pass in plain JavaScript (no ML library). |
 | `model/model.json` | Hyperparameters, the move vocabulary, and an index of the weights. |
 | `model/model.bin` | The weights as 16-bit floats. |
+| `CHANGES.md` | Every change made to the original notebook, why, and what was measured. |
 | `vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 (BSD-2-Clause), for the rules of chess. |
 
 ## Train your own model and put it on the page
 
 1. Open `Chess_GPT.ipynb` in [Google Colab](https://colab.research.google.com/).
-2. `Runtime → Change runtime type → T4 GPU`, then `Runtime → Run all`.
+2. `Runtime → Change runtime type → T4 GPU`, then `Runtime → Run all`. Allow access to Google
+   Drive when asked: training progress is saved there every 500 steps, so if the session
+   disconnects you reconnect, `Run all` again, and it carries on from the last save.
 3. The last cell writes `model.json` and `model.bin` and offers them as downloads.
 4. Replace the two files in `model/` with them, commit and push. The page picks them up.
 

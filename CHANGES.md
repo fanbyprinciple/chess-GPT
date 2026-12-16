@@ -1,0 +1,119 @@
+# What changed from the original notebook
+
+The starting point was Karpathy's *Let's build GPT* notebook (38 cells, character-level GPT on
+tiny Shakespeare). This lists every change, why it was made, and what was measured.
+
+Cell numbers below are positions in the new notebook (45 cells).
+
+## Summary
+
+| Area | Before | After |
+| --- | --- | --- |
+| Dataset | `input.txt`, 1.1 MB of Shakespeare, fetched with `wget` | Lichess Elite Database monthly dumps, streamed out of the zip and filtered to `games.txt` |
+| Token | one character (65 of them) | one chess move in SAN (`e4`, `Nxf7+`, `O-O`), plus `<pad>`, `<s>`, `<unk>` |
+| Training sample | a random 32-character window of one long string | one whole game from its first move, padded |
+| Model | 4 layers, 64 wide, 4 heads, 0.2 M parameters | 6 layers, 256 wide, 8 heads (architecture unchanged) |
+| Training | 5,000 steps, no saving | 15,000 steps, checkpoint every 500 steps, resumes |
+| Output | 2,000 characters of fake Shakespeare | `predict_next_move(...)`, `play()`, and an export for the web page |
+
+## Cells that were added
+
+- **Cell 0 (text).** Title and Colab instructions.
+- **Cell 1, Google Drive.** Mounts Drive on Colab so checkpoints survive a recycled runtime. Off
+  Colab it does nothing. `SAVE_TO_DRIVE = False` turns it off.
+- **Cells 39-40, next move.** `replay()` plays the given moves on a `python-chess` board, which
+  rejects impossible input with a message naming the bad move and normalises the spelling.
+  `next_move_probs()` runs the model and keeps only the moves that are legal in that position.
+  `predict_next_move()` prints the best move and the top candidates with probabilities. Input can
+  be `"1. e4 e5 2. Nf3"`, `"e4 e5 Nf3"` or a list.
+- **Cells 41-42, play.** `play(human='white', temperature=0.5)`: a text-board game loop against
+  the model.
+- **Cells 43-44, export.** Writes `model.json` (settings, vocabulary, tensor index) and
+  `model.bin` (weights as 16-bit floats) for the web page, copies them to Drive, and offers them
+  as downloads on Colab.
+
+## Cells that were rewritten
+
+- **Cell 2, the dataset** (was `wget` of Shakespeare). Downloads the months listed in `MONTHS`,
+  reads each PGN straight out of the zip, and writes one game per line.
+  - `TITLES` chooses the filter: `'all'` (every game: one player 2400+, the other 2200+),
+    `'either'` (at least one grandmaster) or `'both'` (grandmaster against grandmaster). It reads
+    the `WhiteTitle` / `BlackTitle` PGN headers.
+  - Move text is cleaned with one regular expression that removes comments, variations, move
+    numbers, annotation marks and the result.
+  - Games from a custom position, variants, and games under 10 plies are dropped.
+  - A month that is not published is skipped with a message instead of stopping the run.
+  - If `games.txt` already exists it is reused.
+- **Cells 3-8, inspecting and encoding.** The same steps as the original, on moves. The walkthrough
+  part of the notebook uses the first 20,000 games only, to stay light; the finished model at the
+  bottom uses everything. `encode` accepts a string or a list and maps unknown moves to `<unk>`;
+  `decode` joins with spaces. Each game is prefixed with `<s>`.
+- **Cells 14 and 17.** Generation starts from `<s>` instead of token 0 (which is now `<pad>`).
+- **Cell 37 (text)** now describes the chess model.
+- **Cell 38, the finished model.** Detailed next.
+
+Cells 9-13, 15-16 and 18-36 (batching demo, bigram model, the attention maths) are untouched apart
+from two comments. Their code runs unchanged on the chess data. Outputs that had been computed on
+Shakespeare were cleared; the outputs of the data-independent attention cells were kept.
+
+## Inside the finished model (cell 38)
+
+1. **Two-pass streaming loader.** Pass one collects the vocabulary. Pass two encodes every game
+   into one flat `int32` tensor with a list of game start offsets. Three months is about 75
+   million moves: 300 MB this way, several gigabytes as Python lists of strings.
+2. **Batches are whole games.** The original sampled a random window from one long stream. For
+   chess that would start mid-game, and the model cannot know where the pieces are without the
+   earlier moves. Each row is now one game from `<s>`, padded with `<pad>` to `block_size`. Games
+   longer than `block_size` (about 5%) contribute a random window instead.
+3. **Padding is not learned.** `cross_entropy(..., ignore_index=PAD)`.
+4. **Train/validation split is by game**, shuffled, 95/5, so no game is in both.
+5. **Accuracy is reported** next to the loss: how often the top prediction is the move that was
+   actually played.
+6. **Attention scaling fix.** The original scaled by `C**-0.5` where `C` was the embedding width;
+   the correct factor (and what the lecture describes) is the head size. Now `k.shape[-1]**-0.5`.
+7. **`device=idx.device`** for the position indices instead of a global.
+8. **`generate()` never emits the special tokens.**
+9. **The loop variable `iter` was renamed `step`.** It replaced Python's built-in `iter()` for
+   every later cell, which broke unrelated code.
+10. **Checkpointing.** Every `eval_interval` steps the model, optimizer and step number are saved
+    (written to a temporary file, then renamed, so an interrupted save cannot corrupt the last
+    good one). Running the cell again resumes. A checkpoint made with a different model shape or
+    vocabulary size is ignored and later overwritten.
+11. **Bigger model, renamed `ChessGPT`.** The class was called `BigramLanguageModel` even though
+    it had long stopped being one.
+
+## What was measured
+
+Everything below ran on a 2-core CPU with a deliberately small model (4 layers, 96 wide,
+1.2 M parameters), trained for 2,600 steps on one month of games that include a grandmaster
+(14,035 games). These numbers describe that placeholder, not the Colab-sized model.
+
+| Check | Result |
+| --- | --- |
+| Notebook, first cell to last, including the export | 39 code cells, 0 errors |
+| Move spelling: data vs `python-chess` | 0 mismatches in 12,778 positions |
+| Move spelling: data vs `chess.js` (the web page) | 0 mismatches in 250,233 moves |
+| JavaScript forward pass vs PyTorch | top 10 moves identical in 3 positions, largest logit difference 0.003 |
+| Checkpoint: stop at step 40, resume | resumed at 40, loss continued from where it was |
+| Web page in headless Chromium | 14 of 14 checks: load, select, move, take back, play Black, promotion, phone width, and complete games clicked through to the end |
+| Speed of one model move in JavaScript | 3-8 ms typical, 67 ms at the full 160-move context |
+
+How well the placeholder plays, on 150 held-out games:
+
+| Part of the game | Its unfiltered top choice is a legal move | With the legality filter, its top choice is the move actually played |
+| --- | --- | --- |
+| Plies 1-20 | 94% | 46% |
+| Plies 21-40 | 57% | 20% |
+| Plies 41-60 | 40% | 16% |
+| Plies 61-80 | 31% | 15% |
+| Plies 81+ | 27% | 17% |
+| Whole game | 53% | 24% |
+
+It knows openings and loses the thread afterwards. In six test games on the web page against a
+player making random moves it won none: three stalemates, one 50-move draw, and it was
+checkmated twice. It predicts likely moves; it does not look for mate or notice it coming.
+
+## Not yet verified
+
+- Training time and final accuracy of the full-size model on a Colab GPU.
+- The Google Drive path (it only runs on Colab).
