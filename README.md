@@ -3,7 +3,7 @@
 A small GPT that learned chess by reading the move lists of elite Lichess games, and a web page
 where you can play against it. The model runs entirely in the browser.
 
-**Play it:** https://fanbyprinciple.github.io/chess-gpt/
+**Play it:** https://fanbyprinciple.github.io/chess-GPT/
 
 It is Andrej Karpathy's [*Let's build GPT*](https://www.youtube.com/watch?v=kCc8FmEb1nY) notebook
 with three things changed: the dataset (Shakespeare → Lichess games), the encoder (one token per
