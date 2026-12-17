@@ -113,7 +113,58 @@ It knows openings and loses the thread afterwards. In six test games on the web 
 player making random moves it won none: three stalemates, one 50-move draw, and it was
 checkmated twice. It predicts likely moves; it does not look for mate or notice it coming.
 
+## v2: `Chess_GPT_v2.ipynb`
+
+A separate notebook that keeps the tokens, data, legality filter, checkpointing and export of v1
+and changes what the model is given and how it is trained.
+
+| Change | What it is | Why |
+| --- | --- | --- |
+| Board input | Before every move the model receives 66 numbers: the piece on each square, the side to move, the castling rights. Each (square, piece) pair has a learned vector; the 66 that apply are summed and added to the move and position embeddings. | v1 had to reconstruct the position from the move list and lost track in long games. |
+| Board file | Positions are computed once with `python-chess` (about 170,000 a second, in parallel) into `boards.u8` and read from disk with `np.memmap`. | Three months is 5 GB of positions; this keeps them out of RAM. |
+| Batched attention | One `qkv` matrix and `F.scaled_dot_product_attention` instead of a Python loop over `Head` modules. | Same maths, less overhead. |
+| GELU | Replaces ReLU in the MLP. | Standard in GPTs. |
+| Weight tying | The output layer shares its weights with the move embedding. | Fewer parameters (0.95 M against 1.23 M at test size), usually better. |
+| Learning rate | 300 steps of warm-up, then cosine decay to 10%. | v1 used a constant rate. |
+| Gradient clipping, weight decay | Norm clipped at 1.0; decay 0.01. | Stability. |
+| Mixed precision | 16-bit arithmetic on GPU. | Speed. Not exercised yet: the tests ran on CPU. |
+| Web page | `features.js` computes the same 66 numbers in the browser; `gpt.js` runs either kind of model. | So a v2 model can be played on the site. |
+
+There is no free-running `generate()` in v2: the model needs a board at every step, so sampling
+goes through `predict_next_move()` and `play()`.
+
+### v1 against v2, like for like
+
+Same 14,035 games, same split, same size (4 layers, 96 wide, 4 heads), same 2,600 steps, same 150
+held-out games (12,778 positions). One run each, one seed. All the v2 changes were applied
+together, so this does not say how much each one contributes.
+
+| | v1 | v2 |
+| --- | --- | --- |
+| Validation loss | 4.54 | 3.65 |
+| Top choice is the move actually played, unfiltered | 17.0% | 23.3% |
+| Top choice is the move actually played, legal moves only | 23.9% | 27.7% |
+| The move actually played is in its top 3, legal moves only | 41.3% | 48.5% |
+| Unfiltered top choice is a legal move, whole game | 52.7% | 75.6% |
+| ... plies 1-20 | 93.8% | 97.6% |
+| ... plies 21-40 | 56.7% | 82.1% |
+| ... plies 41-60 | 40.2% | 67.9% |
+| ... plies 61-80 | 30.8% | 61.8% |
+| ... plies 81+ | 26.9% | 59.1% |
+| Parameters | 1.23 M | 0.95 M |
+| Training time on 2 CPU cores | 1,203 s | 1,074 s |
+
+Other v2 checks: the notebook ran first cell to last with 0 errors; the browser's board numbers are
+byte-identical to Python's over 52,859 positions; the JavaScript forward pass gives the same top
+10 moves as PyTorch in 3 positions; the web page passed the same 14 browser checks with a v2 model
+and with a v1 model.
+
+What v2 did not fix: it still cannot convert a won game. In three browser games against random
+moves it drew two and was checkmated once. It has a better idea of where the pieces are, but it
+still predicts likely moves without looking ahead.
+
 ## Not yet verified
 
 - Training time and final accuracy of the full-size model on a Colab GPU.
 - The Google Drive path (it only runs on Colab).
+- Mixed precision in v2 (GPU only).

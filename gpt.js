@@ -1,6 +1,9 @@
-// The Chess GPT forward pass in plain JavaScript. It mirrors the PyTorch model in
-// Chess_GPT.ipynb line for line: token + position embeddings, n_layer transformer blocks
-// (pre-LayerNorm, causal multi-head self-attention, ReLU MLP), final LayerNorm, linear head.
+// The Chess GPT forward pass in plain JavaScript. It mirrors the PyTorch model in the
+// notebooks line for line: token + position embeddings, n_layer transformer blocks
+// (pre-LayerNorm, causal multi-head self-attention, MLP), final LayerNorm, linear head.
+// It runs both kinds of exported model:
+//   v1 (Chess_GPT.ipynb)    : sees only the moves, ReLU
+//   v2 (Chess_GPT_v2.ipynb) : is also given the board before every move, GELU
 // No dependencies; works in the browser and in node.
 
 // model.bin stores 16-bit floats; expand them to float32 once at load time
@@ -79,16 +82,26 @@ function layerNorm(x, T, C, gamma, beta) {
   return y;
 }
 
-// ids: token ids of the game so far, starting with <s>.  Returns the logits (vocab_size)
-// for the move that follows the last token.
-export function nextLogits(model, ids) {
+// ids: token ids of the game so far, starting with <s>.  feats (v2 models only): the board
+// before each of those tokens' next move, one array of n_feat numbers per token.
+// Returns the logits (vocab_size) for the move that follows the last token.
+export function nextLogits(model, ids, feats = null) {
   const { n_embd: C, n_head: H, n_layer: L, block_size, vocab_size: V, w } = model;
   ids = ids.slice(-block_size);
   const T = ids.length, hs = C / H, scale = 1 / Math.sqrt(hs);
+  const gelu = model.activation === 'gelu_tanh';
+  if (w.board_emb && (!feats || feats.length < T)) throw new Error('this model needs the board for every move');
+  if (feats) feats = feats.slice(-T);
 
   let x = new Float32Array(T * C);
   for (let t = 0; t < T; t++)
     for (let i = 0; i < C; i++) x[t * C + i] = w.tok_emb[ids[t] * C + i] + w.pos_emb[t * C + i];
+  if (w.board_emb) // v2: add one learned vector per (square, piece) pair, plus side to move and castling
+    for (let t = 0; t < T; t++)
+      for (let j = 0; j < model.n_feat; j++) {
+        const row = (j * 16 + feats[t][j]) * C;
+        for (let i = 0; i < C; i++) x[t * C + i] += w.board_emb[row + i];
+      }
 
   const att = new Float32Array(T);
   for (let l = 0; l < L; l++) {
@@ -120,7 +133,8 @@ export function nextLogits(model, ids) {
     // x = x + ffwd(ln2(x))
     const h2 = layerNorm(x, T, C, w[p + 'ln2.w'], w[p + 'ln2.b']);
     const mid = linear(h2, T, C, w[p + 'ff1.w'], 4 * C, w[p + 'ff1.b']);
-    for (let i = 0; i < mid.length; i++) if (mid[i] < 0) mid[i] = 0; // ReLU
+    if (gelu) for (let i = 0; i < mid.length; i++) { const v = mid[i]; mid[i] = 0.5 * v * (1 + Math.tanh(0.7978845608028654 * (v + 0.044715 * v * v * v))); }
+    else for (let i = 0; i < mid.length; i++) if (mid[i] < 0) mid[i] = 0; // ReLU
     const ff = linear(mid, T, 4 * C, w[p + 'ff2.w'], C, w[p + 'ff2.b']);
     for (let i = 0; i < x.length; i++) x[i] += ff[i];
   }
@@ -129,12 +143,13 @@ export function nextLogits(model, ids) {
 }
 
 // played: the SAN moves so far.  legal: the SAN moves that are legal now.
+// feats: for a v2 model, the board at every position so far (see features.js).
 // Returns [{ move, p }] sorted best first: the model's distribution over the legal moves.
-export function rankMoves(model, played, legal) {
+export function rankMoves(model, played, legal, feats = null) {
   const ids = [model.START, ...played.map(mv => model.stoi.get(mv) ?? model.UNK)];
   const known = legal.filter(mv => model.stoi.has(mv));
   if (!known.length) return legal.map(move => ({ move, p: 1 / legal.length })); // nothing it has ever seen
-  const logits = nextLogits(model, ids);
+  const logits = nextLogits(model, ids, feats);
   const max = Math.max(...known.map(mv => logits[model.stoi.get(mv)]));
   const ranked = known.map(move => ({ move, p: Math.exp(logits[model.stoi.get(move)] - max) }));
   const sum = ranked.reduce((a, r) => a + r.p, 0);

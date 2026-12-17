@@ -136,6 +136,7 @@
 <script type="module">
 import { Chess } from './vendor/chess.js';
 import { loadModel, rankMoves, pickMove } from './gpt.js';
+import { gameFeatures } from './features.js';
 
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const NAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
@@ -148,6 +149,9 @@ let selected = null;      // square the human has picked up
 let pendingPromo = null;  // { from, to } waiting for a piece choice
 let thinking = false;
 let lastThought = null;   // { ranked, played } for the model's latest move
+
+// the model's opinion of the current position (a v2 model is also shown the board before every move)
+const think = () => rankMoves(model, game.history(), game.moves(), model.version === 2 ? gameFeatures(game) : null);
 
 // github.io/<repo>/ -> link the footer to github.com/<user>/<repo>
 if (location.hostname.endsWith('.github.io')) {
@@ -247,14 +251,14 @@ function showThought() {
 function showGuess() {
   const on = $('showHints').checked && model && !thinking && !game.isGameOver() && game.turn() === human;
   if (!on) return $('guess').replaceChildren();
-  showRanked($('guess'), rankMoves(model, game.history(), game.moves()), null);
+  showRanked($('guess'), think(), null);
 }
 
 function modelMove() {
   if (!model || game.isGameOver() || game.turn() === human) return;
   thinking = true; render(); showGuess();
   setTimeout(() => { // let the browser paint "thinking…" before the number crunching
-    const ranked = rankMoves(model, game.history(), game.moves());
+    const ranked = think();
     const played = pickMove(ranked, Number($('temp').value));
     game.move(played);
     lastThought = { ranked, played };
