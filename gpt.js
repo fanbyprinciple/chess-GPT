@@ -1,0 +1,152 @@
+// The Chess GPT forward pass in plain JavaScript. It mirrors the PyTorch model in
+// Chess_GPT.ipynb line for line: token + position embeddings, n_layer transformer blocks
+// (pre-LayerNorm, causal multi-head self-attention, ReLU MLP), final LayerNorm, linear head.
+// No dependencies; works in the browser and in node.
+
+// model.bin stores 16-bit floats; expand them to float32 once at load time
+function halfToFloat32(u16) {
+  const out = new Float32Array(u16.length);
+  const pow = new Float64Array(32);
+  for (let e = 0; e < 32; e++) pow[e] = Math.pow(2, e - 15);
+  for (let i = 0; i < u16.length; i++) {
+    const h = u16[i], sign = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+    out[i] = e === 0 ? sign * f * 5.960464477539063e-8          // subnormal: f * 2^-24
+           : e === 31 ? (f ? NaN : sign * Infinity)
+           : sign * pow[e] * (1 + f / 1024);
+  }
+  return out;
+}
+
+export function buildModel(manifest, arrayBuffer) {
+  const all = halfToFloat32(new Uint16Array(arrayBuffer));
+  const w = {};
+  for (const t of manifest.tensors) {
+    const size = t.shape.reduce((a, b) => a * b, 1);
+    w[t.name] = all.subarray(t.offset, t.offset + size);
+  }
+  const stoi = new Map(manifest.moves.map((mv, i) => [mv, i]));
+  return { ...manifest.config, moves: manifest.moves, stoi, w,
+           PAD: stoi.get('<pad>'), START: stoi.get('<s>'), UNK: stoi.get('<unk>') };
+}
+
+export async function loadModel(dir, onProgress = () => {}) {
+  const manifest = await (await fetch(`${dir}/model.json`)).json();
+  const res = await fetch(`${dir}/model.bin`);
+  if (!res.ok) throw new Error(`could not load ${dir}/model.bin (${res.status})`);
+  const total = Number(res.headers.get('Content-Length')) || 0;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    onProgress(total ? got / total : 0);
+  }
+  const bytes = new Uint8Array(got);
+  let pos = 0;
+  for (const c of chunks) { bytes.set(c, pos); pos += c.length; }
+  return buildModel(manifest, bytes.buffer);
+}
+
+// y = x @ W.T + b      x: (T, nIn)  W: (nOut, nIn) as PyTorch stores it  ->  (T, nOut)
+function linear(x, T, nIn, W, nOut, b) {
+  const y = new Float32Array(T * nOut);
+  for (let t = 0; t < T; t++) {
+    const xo = t * nIn, yo = t * nOut;
+    for (let o = 0; o < nOut; o++) {
+      const wo = o * nIn;
+      let s = b ? b[o] : 0;
+      for (let i = 0; i < nIn; i++) s += x[xo + i] * W[wo + i];
+      y[yo + o] = s;
+    }
+  }
+  return y;
+}
+
+function layerNorm(x, T, C, gamma, beta) {
+  const y = new Float32Array(T * C);
+  for (let t = 0; t < T; t++) {
+    const o = t * C;
+    let mean = 0;
+    for (let i = 0; i < C; i++) mean += x[o + i];
+    mean /= C;
+    let v = 0;
+    for (let i = 0; i < C; i++) { const d = x[o + i] - mean; v += d * d; }
+    const inv = 1 / Math.sqrt(v / C + 1e-5);
+    for (let i = 0; i < C; i++) y[o + i] = (x[o + i] - mean) * inv * gamma[i] + beta[i];
+  }
+  return y;
+}
+
+// ids: token ids of the game so far, starting with <s>.  Returns the logits (vocab_size)
+// for the move that follows the last token.
+export function nextLogits(model, ids) {
+  const { n_embd: C, n_head: H, n_layer: L, block_size, vocab_size: V, w } = model;
+  ids = ids.slice(-block_size);
+  const T = ids.length, hs = C / H, scale = 1 / Math.sqrt(hs);
+
+  let x = new Float32Array(T * C);
+  for (let t = 0; t < T; t++)
+    for (let i = 0; i < C; i++) x[t * C + i] = w.tok_emb[ids[t] * C + i] + w.pos_emb[t * C + i];
+
+  const att = new Float32Array(T);
+  for (let l = 0; l < L; l++) {
+    const p = `b${l}.`;
+    // x = x + sa(ln1(x))
+    const h = layerNorm(x, T, C, w[p + 'ln1.w'], w[p + 'ln1.b']);
+    const q = linear(h, T, C, w[p + 'query'], C), k = linear(h, T, C, w[p + 'key'], C), v = linear(h, T, C, w[p + 'value'], C);
+    const cat = new Float32Array(T * C); // the heads' outputs, concatenated
+    for (let hd = 0; hd < H; hd++) {
+      const c0 = hd * hs;
+      for (let t = 0; t < T; t++) {
+        let max = -Infinity;
+        for (let s = 0; s <= t; s++) { // causal: a move only looks at itself and earlier moves
+          let dot = 0;
+          for (let j = 0; j < hs; j++) dot += q[t * C + c0 + j] * k[s * C + c0 + j];
+          att[s] = dot * scale;
+          if (att[s] > max) max = att[s];
+        }
+        let sum = 0;
+        for (let s = 0; s <= t; s++) { att[s] = Math.exp(att[s] - max); sum += att[s]; }
+        for (let s = 0; s <= t; s++) {
+          const a = att[s] / sum;
+          for (let j = 0; j < hs; j++) cat[t * C + c0 + j] += a * v[s * C + c0 + j];
+        }
+      }
+    }
+    const sa = linear(cat, T, C, w[p + 'proj.w'], C, w[p + 'proj.b']);
+    for (let i = 0; i < x.length; i++) x[i] += sa[i];
+    // x = x + ffwd(ln2(x))
+    const h2 = layerNorm(x, T, C, w[p + 'ln2.w'], w[p + 'ln2.b']);
+    const mid = linear(h2, T, C, w[p + 'ff1.w'], 4 * C, w[p + 'ff1.b']);
+    for (let i = 0; i < mid.length; i++) if (mid[i] < 0) mid[i] = 0; // ReLU
+    const ff = linear(mid, T, 4 * C, w[p + 'ff2.w'], C, w[p + 'ff2.b']);
+    for (let i = 0; i < x.length; i++) x[i] += ff[i];
+  }
+  const last = layerNorm(x.subarray((T - 1) * C, T * C), 1, C, w['ln_f.w'], w['ln_f.b']);
+  return linear(last, 1, C, w['head.w'], V, w['head.b']);
+}
+
+// played: the SAN moves so far.  legal: the SAN moves that are legal now.
+// Returns [{ move, p }] sorted best first: the model's distribution over the legal moves.
+export function rankMoves(model, played, legal) {
+  const ids = [model.START, ...played.map(mv => model.stoi.get(mv) ?? model.UNK)];
+  const known = legal.filter(mv => model.stoi.has(mv));
+  if (!known.length) return legal.map(move => ({ move, p: 1 / legal.length })); // nothing it has ever seen
+  const logits = nextLogits(model, ids);
+  const max = Math.max(...known.map(mv => logits[model.stoi.get(mv)]));
+  const ranked = known.map(move => ({ move, p: Math.exp(logits[model.stoi.get(move)] - max) }));
+  const sum = ranked.reduce((a, r) => a + r.p, 0);
+  for (const r of ranked) r.p /= sum;
+  return ranked.sort((a, b) => b.p - a.p);
+}
+
+// temperature 0 = always the favourite move; higher = more variety (and more blunders)
+export function pickMove(ranked, temperature = 0.5, rnd = Math.random) {
+  if (temperature <= 0) return ranked[0].move;
+  const wts = ranked.map(r => Math.pow(r.p, 1 / temperature));
+  let x = rnd() * wts.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < ranked.length; i++) { x -= wts[i]; if (x <= 0) return ranked[i].move; }
+  return ranked[ranked.length - 1].move;
+}

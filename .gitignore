@@ -1,0 +1,7 @@
+.DS_Store
+__pycache__/
+.ipynb_checkpoints/
+*.zip
+games.txt
+chess_gpt.pt
+chess_gpt_ckpt.pt

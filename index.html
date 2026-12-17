@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess GPT: play a tiny transformer</title>
+<meta name="description" content="Play chess against a small GPT trained on elite Lichess games. The model runs entirely in your browser.">
+<style>
+  :root {
+    --bg: #f6f4ef; --panel: #ffffff; --ink: #1d1b16; --muted: #6b665c; --line: #dedad0;
+    --accent: #2f6f4f; --accent-ink: #ffffff; --sq-light: #ecdfc6; --sq-dark: #a97f5a;
+    --sel: #f2c94c; --last: rgba(242, 201, 76, .55); --check: #d9534f; --bar: #2f6f4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17171a; --panel: #212126; --ink: #ecebe6; --muted: #a09d94; --line: #36363d;
+            --accent: #5fb588; --accent-ink: #10231a; --bar: #5fb588; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+  header h1 { margin: 0; font-size: 1.7rem; letter-spacing: -.01em; }
+  header p { margin: 4px 0 20px; color: var(--muted); max-width: 62ch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+  #status { min-height: 2.6em; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px;
+            background: var(--panel); border: 1px solid var(--line); font-weight: 600; }
+  #status small { display: block; font-weight: 400; color: var(--muted); }
+  progress { width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
+
+  #board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%;
+           border-radius: 8px; overflow: hidden; border: 1px solid var(--line); user-select: none; }
+  .sq { position: relative; border: 0; padding: 0; margin: 0; cursor: pointer; aspect-ratio: 1;
+        display: grid; place-items: center; font-size: clamp(26px, 8.6vw, 52px); line-height: 1;
+        font-family: "Noto Sans Symbols2", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", serif; }
+  .sq.light { background: var(--sq-light); } .sq.dark { background: var(--sq-dark); }
+  .sq.last::before { content: ""; position: absolute; inset: 0; background: var(--last); }
+  .sq.sel::before { content: ""; position: absolute; inset: 0; background: var(--sel); opacity: .8; }
+  .sq.check::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, var(--check) 25%, transparent 75%); }
+  .sq.target::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 20, 20, .28); }
+  .sq.target.occupied::after { width: 86%; height: 86%; background: none; border: 5px solid rgba(20, 20, 20, .28); }
+  .sq:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }
+  .piece { position: relative; pointer-events: none; }
+  .piece.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 2px #000; }
+  .piece.b { color: #151515; text-shadow: 0 0 2px rgba(255, 255, 255, .55); }
+  .coord { position: absolute; font: 600 10px/1 system-ui, sans-serif; opacity: .65; color: #2b2116; pointer-events: none; }
+  .coord.file { right: 3px; bottom: 2px; } .coord.rank { left: 3px; top: 2px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  button.btn { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+               background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.btn:hover:not(:disabled) { border-color: var(--accent); }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; padding: 7px 12px; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .card p { margin: 0 0 8px; }
+  .hint { color: var(--muted); font-size: .9rem; }
+  label.row { display: flex; align-items: center; gap: 10px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
+  .cands { list-style: none; margin: 0; padding: 0; }
+  .cands li { display: grid; grid-template-columns: 5.2em 1fr 3.2em; gap: 8px; align-items: center; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  .cands .mv { font-weight: 600; } .cands .mv.played { color: var(--accent); }
+  .cands .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .cands .fill { height: 100%; background: var(--bar); }
+  .cands .pct { text-align: right; color: var(--muted); font-size: .9rem; }
+  #moves { margin: 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto;
+           display: grid; grid-template-columns: 2.4em 1fr 1fr; gap: 2px 8px; font-variant-numeric: tabular-nums; }
+  #moves .n { color: var(--muted); }
+  #promo { display: none; gap: 8px; margin-top: 10px; align-items: center; }
+  #promo.open { display: flex; }
+  footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 70ch; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Chess GPT</h1>
+    <p>A small GPT that has only ever read the <em>move lists</em> of elite Lichess games. It has never seen a board and nobody told it the rules. It runs entirely in your browser.</p>
+  </header>
+
+  <div class="layout">
+    <section aria-label="Board">
+      <div id="status" role="status" aria-live="polite">Loading the model…<progress id="progress" max="1" value="0"></progress></div>
+      <div id="board" role="grid" aria-label="Chess board"></div>
+      <div id="promo" role="group" aria-label="Promote to">Promote to:
+        <button class="btn" data-p="q">Queen</button><button class="btn" data-p="r">Rook</button>
+        <button class="btn" data-p="b">Bishop</button><button class="btn" data-p="n">Knight</button>
+      </div>
+      <div class="controls">
+        <button class="btn primary" id="new">New game</button>
+        <span class="seg" role="group" aria-label="Play as">
+          <button id="asWhite" aria-pressed="true">Play White</button><button id="asBlack" aria-pressed="false">Play Black</button>
+        </span>
+        <button class="btn" id="undo">Take back</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Its style</h2>
+        <label class="row"><span>Solid</span><input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.5" aria-label="Temperature"><span>Wild</span></label>
+        <p class="hint" id="tempHint"></p>
+      </div>
+      <div class="card">
+        <h2 id="candTitle">What it was thinking</h2>
+        <ul class="cands" id="cands"></ul>
+        <p class="hint" id="candHint">After it moves, you will see the moves it considered and how likely it found each one.</p>
+      </div>
+      <div class="card">
+        <h2>What it expects from you</h2>
+        <label class="row" style="margin-bottom:8px"><input type="checkbox" id="showHints"> <span>Show its guess for your next move</span></label>
+        <ul class="cands" id="guess"></ul>
+      </div>
+      <div class="card">
+        <h2>Moves</h2>
+        <ol id="moves"></ol>
+        <p class="hint" id="noMoves">No moves yet.</p>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    <p><strong>How it works.</strong> Every move (<code>e4</code>, <code>Nf3</code>, <code>O-O</code> …) is one token. The model reads the game so far and outputs a probability for every move it knows; the page keeps only the moves that are legal right now and picks one. That legality filter is the only chess knowledge that is not learned.</p>
+    <p><strong>What to expect.</strong> Sensible openings, plausible plans, and then blunders: it predicts what strong players usually play, it does not calculate. It is built from Andrej Karpathy's <em>Let's build GPT</em> notebook; the training notebook is in <a href="https://github.com/" id="repoLink">the repository</a>.</p>
+  </footer>
+</main>
+
+<script type="module">
+import { Chess } from './vendor/chess.js';
+import { loadModel, rankMoves, pickMove } from './gpt.js';
+
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const NAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+const $ = id => document.getElementById(id);
+
+let model = null;
+let game = new Chess();
+let human = 'w';
+let selected = null;      // square the human has picked up
+let pendingPromo = null;  // { from, to } waiting for a piece choice
+let thinking = false;
+let lastThought = null;   // { ranked, played } for the model's latest move
+
+// github.io/<repo>/ -> link the footer to github.com/<user>/<repo>
+if (location.hostname.endsWith('.github.io')) {
+  const user = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
+  if (repo) $('repoLink').href = `https://github.com/${user}/${repo}`;
+}
+
+function setStatus(text, sub = '') {
+  $('status').textContent = text;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; $('status').append(s); }
+}
+
+function describeState() {
+  if (!model) return;
+  if (game.isCheckmate()) return setStatus(game.turn() === human ? 'Checkmate. Chess GPT wins.' : 'Checkmate. You win!', 'Press New game to play again.');
+  if (game.isStalemate()) return setStatus('Draw by stalemate.');
+  if (game.isThreefoldRepetition()) return setStatus('Draw by repetition.');
+  if (game.isInsufficientMaterial()) return setStatus('Draw: not enough material to mate.');
+  if (game.isDraw()) return setStatus('Draw (50-move rule).');
+  if (thinking) return setStatus('Chess GPT is thinking…');
+  if (game.turn() === human) return setStatus(game.inCheck() ? 'You are in check. Your move.' : 'Your move.', 'Click a piece, then click where it should go.');
+}
+
+function squares() { // in display order: top-left first; flipped when you play Black
+  const files = 'abcdefgh'.split(''), ranks = [8, 7, 6, 5, 4, 3, 2, 1];
+  const fs = human === 'w' ? files : [...files].reverse(), rs = human === 'w' ? ranks : [...ranks].reverse();
+  return rs.flatMap(r => fs.map(f => f + r));
+}
+
+function render() {
+  const board = $('board');
+  const hist = game.history({ verbose: true });
+  const last = hist[hist.length - 1];
+  const targets = selected ? game.moves({ square: selected, verbose: true }).map(m => m.to) : [];
+  const turn = game.turn();
+  let kingInCheck = null;
+  if (game.inCheck()) for (const row of game.board()) for (const p of row) if (p && p.type === 'k' && p.color === turn) kingInCheck = p.square;
+
+  const order = squares();
+  board.replaceChildren(...order.map((sq, i) => {
+    const file = sq.charCodeAt(0) - 97, rank = Number(sq[1]);
+    const piece = game.get(sq);
+    const el = document.createElement('button');
+    el.className = 'sq ' + ((file + rank) % 2 ? 'dark' : 'light');
+    el.dataset.sq = sq;
+    if (last && (sq === last.from || sq === last.to)) el.classList.add('last');
+    if (sq === selected) el.classList.add('sel');
+    if (sq === kingInCheck) el.classList.add('check');
+    if (targets.includes(sq)) el.classList.add('target', ...(piece ? ['occupied'] : []));
+    el.setAttribute('aria-label', sq + (piece ? ` ${piece.color === 'w' ? 'white' : 'black'} ${NAME[piece.type]}` : ' empty'));
+    if (piece) {
+      const s = document.createElement('span');
+      s.className = 'piece ' + piece.color;
+      s.textContent = GLYPH[piece.type] + '︎'; // FE0E: draw as text, never as an emoji
+      el.append(s);
+    }
+    if (i % 8 === 0) { const c = document.createElement('span'); c.className = 'coord rank'; c.textContent = rank; el.append(c); }
+    if (i >= 56) { const c = document.createElement('span'); c.className = 'coord file'; c.textContent = sq[0]; el.append(c); }
+    return el;
+  }));
+
+  const sans = game.history();
+  $('noMoves').hidden = sans.length > 0;
+  $('moves').replaceChildren(...sans.flatMap((mv, i) => {
+    const li = document.createElement('li'); li.textContent = mv;
+    if (i % 2) return [li];
+    const n = document.createElement('li'); n.className = 'n'; n.textContent = (i / 2 + 1) + '.';
+    return [n, li];
+  }));
+  $('moves').scrollTop = $('moves').scrollHeight;
+  $('undo').disabled = thinking || !model || sans.length === 0;
+  $('promo').classList.toggle('open', !!pendingPromo);
+  describeState();
+}
+
+function showRanked(listEl, ranked, played) {
+  listEl.replaceChildren(...ranked.slice(0, 5).map(r => {
+    const li = document.createElement('li');
+    const mv = document.createElement('span'); mv.className = 'mv' + (r.move === played ? ' played' : ''); mv.textContent = r.move;
+    const track = document.createElement('span'); track.className = 'track';
+    const fill = document.createElement('span'); fill.className = 'fill'; fill.style.display = 'block'; fill.style.width = (r.p * 100).toFixed(1) + '%';
+    track.append(fill);
+    const pct = document.createElement('span'); pct.className = 'pct'; pct.textContent = (r.p * 100).toFixed(r.p < 0.1 ? 1 : 0) + '%';
+    li.append(mv, track, pct);
+    return li;
+  }));
+}
+
+function showThought() {
+  if (!lastThought) { $('cands').replaceChildren(); $('candHint').hidden = false; $('candTitle').textContent = 'What it was thinking'; return; }
+  const { ranked, played } = lastThought;
+  $('candTitle').textContent = `What it was thinking (it played ${played})`;
+  $('candHint').hidden = true;
+  showRanked($('cands'), ranked, played);
+}
+
+function showGuess() {
+  const on = $('showHints').checked && model && !thinking && !game.isGameOver() && game.turn() === human;
+  if (!on) return $('guess').replaceChildren();
+  showRanked($('guess'), rankMoves(model, game.history(), game.moves()), null);
+}
+
+function modelMove() {
+  if (!model || game.isGameOver() || game.turn() === human) return;
+  thinking = true; render(); showGuess();
+  setTimeout(() => { // let the browser paint "thinking…" before the number crunching
+    const ranked = rankMoves(model, game.history(), game.moves());
+    const played = pickMove(ranked, Number($('temp').value));
+    game.move(played);
+    lastThought = { ranked, played };
+    thinking = false;
+    showThought(); render(); showGuess();
+  }, 40);
+}
+
+function humanMove(from, to, promotion) {
+  game.move({ from, to, promotion });
+  selected = null; pendingPromo = null;
+  render();
+  modelMove();
+}
+
+$('board').addEventListener('click', e => {
+  const el = e.target.closest('.sq');
+  if (!el || !model || thinking || game.isGameOver() || game.turn() !== human) return;
+  const sq = el.dataset.sq, piece = game.get(sq);
+  pendingPromo = null;
+  if (selected) {
+    const options = game.moves({ square: selected, verbose: true }).filter(m => m.to === sq);
+    if (options.length === 1) return humanMove(selected, sq);
+    if (options.length > 1) { pendingPromo = { from: selected, to: sq }; return render(); } // a promotion: ask which piece
+  }
+  selected = piece && piece.color === human && sq !== selected ? sq : null;
+  render();
+});
+
+$('promo').addEventListener('click', e => {
+  const p = e.target.dataset.p;
+  if (p && pendingPromo) humanMove(pendingPromo.from, pendingPromo.to, p);
+});
+
+function newGame() {
+  game = new Chess(); selected = null; pendingPromo = null; lastThought = null; thinking = false;
+  showThought(); render(); showGuess(); modelMove();
+}
+
+$('new').addEventListener('click', newGame);
+for (const [id, color] of [['asWhite', 'w'], ['asBlack', 'b']]) $(id).addEventListener('click', () => {
+  human = color;
+  $('asWhite').setAttribute('aria-pressed', String(color === 'w'));
+  $('asBlack').setAttribute('aria-pressed', String(color === 'b'));
+  newGame();
+});
+$('undo').addEventListener('click', () => {
+  if (thinking) return;
+  game.undo();                                  // its reply (or your move, if the game ended on it)
+  if (game.turn() !== human) game.undo();       // ... and your move
+  selected = null; pendingPromo = null; lastThought = null;
+  showThought(); render(); showGuess(); modelMove();
+});
+$('showHints').addEventListener('change', showGuess);
+function tempHint() {
+  const t = Number($('temp').value);
+  $('tempHint').textContent = t === 0 ? 'Always plays its favourite move: the same game every time.'
+    : t < 0.7 ? 'Mostly its favourite moves, with some variety.'
+    : t < 1.05 ? 'Plays each move as often as it believes strong players do.'
+    : 'Happy to try moves it finds unlikely. Expect chaos.';
+}
+$('temp').addEventListener('input', tempHint);
+tempHint();
+
+render();
+try {
+  model = await loadModel('./model', f => { $('progress').value = f; });
+  window.chessgpt = { model, get game() { return game; } }; // handy in the console
+  render(); showGuess(); modelMove();
+} catch (err) {
+  setStatus('Could not load the model.', String(err.message || err));
+}
+</script>
+</body>
+</html>
