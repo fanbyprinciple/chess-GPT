@@ -5,3 +5,7 @@ __pycache__/
 games.txt
 chess_gpt.pt
 chess_gpt_ckpt.pt
+/boards.u8
+chess_gpt_v2.pt
+chess_gpt_v2_ckpt.pt
+*.pt
