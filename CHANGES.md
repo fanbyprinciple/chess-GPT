@@ -13,7 +13,7 @@ Cell numbers below are positions in the new notebook (45 cells).
 | Token | one character (65 of them) | one chess move in SAN (`e4`, `Nxf7+`, `O-O`), plus `<pad>`, `<s>`, `<unk>` |
 | Training sample | a random 32-character window of one long string | one whole game from its first move, padded |
 | Model | 4 layers, 64 wide, 4 heads, 0.2 M parameters | 6 layers, 256 wide, 8 heads (architecture unchanged) |
-| Training | 5,000 steps, no saving | 15,000 steps, checkpoint every 500 steps, resumes |
+| Training | 5,000 steps, no saving | 40,000 steps, checkpoint every 500 steps, resumes |
 | Output | 2,000 characters of fake Shakespeare | `predict_next_move(...)`, `play()`, and an export for the web page |
 
 ## Cells that were added
@@ -163,8 +163,25 @@ What v2 did not fix: it still cannot convert a won game. In three browser games 
 moves it drew two and was checkmated once. It has a better idea of where the pieces are, but it
 still predicts likely moves without looking ahead.
 
+## Full-size model, trained on local GPU (2026-12-21)
+
+The v2 model shipped on the web page was retrained at full size on a local RTX 3090 (replacing the
+earlier 15,000-step export). This is the model now in `model/model.bin` and served by the page.
+
+| | earlier export | current export |
+| --- | --- | --- |
+| Training steps | 15,000 | 40,000 |
+| Validation loss | 2.0378 | **1.8533** |
+| Next-move accuracy (legal moves, val set) | 42.6% | **45.6%** |
+| Parameters | 7.73 M | 7.73 M |
+| Config | n_embd 256, 6 layers, 8 heads, block_size 160 | unchanged |
+
+Architecture, vocabulary and the `model.json` manifest are byte-identical to the earlier export;
+only the weights changed. The export passed the usual checks: `model.bin` is exactly
+20,795,778 bytes (10,397,889 fp16 values, offsets contiguous), and the JavaScript forward pass
+loads it and returns a sane opening distribution (e4 45%, d4 31%, Nf3 12%, c4 7%) with no NaNs.
+
 ## Not yet verified
 
-- Training time and final accuracy of the full-size model on a Colab GPU.
 - The Google Drive path (it only runs on Colab).
 - Mixed precision in v2 (GPU only).
