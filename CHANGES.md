@@ -249,6 +249,66 @@ Stockfish. That is the next run, still plain GRPO. The pre-RL v2 model remains t
 page; the RL checkpoints (`chess_gpt_rl.pt`, `chess_gpt_rl_best.pt`) are kept for comparison but not
 shipped.
 
+### Second run on a hard-position pool: still no gain (2026-12-21)
+
+Followed the plan above. Built a 5000-position **hard pool** — 3500 positions from human games
+where the v2 model's top move loses >50cp to Stockfish, plus 1500 positions from the model's *own*
+games against Stockfish (the distribution it meets in play; median loss 217cp). Re-ran the exact
+same GRPO loop and hyperparameters, changing only the training diet: 80% pool, 20% random. Fresh
+from v2; held-out eval and the paired test stayed on random positions.
+
+**Result: still no gain.** Paired (800 random positions): unchanged 594, better 98, worse 106, net
+**−3.0cp** (run 1 was −7.6cp — less bad, still negative and inside the noise). 40-game match 11.5
+(v2) vs 10.5 (pool-RL). KL drifted even further, to ~0.66 (run 1 peaked ~0.3): the harder positions
+give bigger gradients and so *more* drift, not more learning.
+
+A diagnostic explains why plain on-policy GRPO struggles here: in the hard positions, the policy's
+argmax equals Stockfish's best in only 6% of cases, and it puts a median 6.3% probability on the
+best move, so a 12-sample group contains that best move only ~52% of the time. Even when it is
+sampled, one weak sample competes with eleven others, so the push toward it is faint and does not
+transfer to held-out positions — the net effect is a drift-dominated random walk. The lever is not
+lr/beta tuning but a more direct teacher signal (supervised distillation of Stockfish's best move),
+which is the step being considered next.
+
+### Distillation attempt 1 overfit (2026-12-21)
+
+Switched approach: distill Stockfish into the model by plain cross-entropy — label 10,000 positions
+(the 5000 hard pool + 5000 random) with Stockfish's best move at depth 12, then fine-tune v2 to
+predict them. First attempt (lr 1e-4, full-vocabulary cross-entropy, early-stopping on a
+150-position held-out cp-loss) **overfit** and came out weaker: train loss fell 2.6 → 0.04 (it was
+memorising the 10k game-prefixes), the selected checkpoint changed 41% of held-out moves, and the
+decisive measures were negative — paired −18.4cp on 800 positions (146 better, 170 worse) and a
+40-game match of 4.0 vs v2's 12.5. The held-out cp-loss *looked* better (100 vs 113), but that was
+selection on a noisy set (±8cp over 12 looks reliably picks the luckiest checkpoint). Lessons for
+attempt 2: much lower lr, cross-entropy over the ~30 *legal* moves only (full-vocab CE drags on all
+10,433 rows of the tied embedding, perturbing how the model reads every history), a KL anchor to v2
+on untouched positions, and checkpoint selection on the paired metric rather than the small cp-loss
+set. The pre-RL v2 model remains the one served on the page.
+
+### Distillation attempt 2 (anchored): no change, no harm (2026-12-21)
+
+Applied every lesson: cross-entropy over the ~30 legal moves only, lr 1e-5, a KL anchor to a frozen
+v2 on random positions (beta 1.0), and checkpoint selection on the paired metric (400-position set)
+instead of the cp-loss mean. This behaved: the anchor held KL near 0.01–0.03 and the model changed
+only ~10% of held-out moves (attempt 1 changed 41%). But it did not improve either — the best
+checkpoint scores paired −3.2cp on 800 positions (39 better, 42 worse) and a 40-game match **tied
+8.0 vs 8.0**. The ship rule (better−worse > 2·√changed *and* match ≥ v2) returned **False**, so
+nothing was shipped. The selection curve tells the whole story: lightly trained it matches v2,
+trained more it drifts net-negative — every point on the trade-off is ≤ v2.
+
+### Conclusion: per-move supervision does not lift this model
+
+Four rigorous runs — GRPO on random positions, GRPO on a hard-position pool, plain distillation,
+anchored distillation — all land at or below the supervised v2 model on a zero-noise paired metric
+and a 40-game match. The measured reason: v2 already plays Stockfish's top move in most positions
+(median cp-loss 0), the mistakes that remain are scattered and hard, and nudging the policy toward
+single best moves (whether by sampling or by label) either does nothing (when anchored) or degrades
+general play (when not). The remaining lever to make it genuinely stronger is **look-ahead** — an
+AlphaZero-style search that uses this network as its move prior — which is a larger project and
+outside the "simple, explainable" scope of these notebooks. **v2 stays the engine served on the
+page.** The RL/distillation work, its honest negative result, and the evaluation harness (paired,
+deterministic, clamped) are kept as a documented experiment.
+
 ## Looking inside the model — `Chess_GPT_Insight.ipynb` (2026-12-21)
 
 A new, self-contained interpretability notebook that opens up the trained v2 model (no retraining,
