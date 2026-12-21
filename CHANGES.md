@@ -207,10 +207,47 @@ Verified: the policy loads and reproduces the web page's move distribution to 0.
 d4 30.9%, Nf3 11.8%, c4 6.8%); the GRPO step runs with the right gradient direction (a stub reward
 of "+1 for d4" drives p(d4) up from 30.9%); batching over mixed-length positions and the games.txt
 sampler run clean. The notebook also runs end to end with Stockfish 12 (0 errors): 300 GRPO steps
-in ~160s with the KL leash bounded (0 → ~0.05), and mean centipawn-loss on held-out positions
-dropping from **277.9 to 264.1** — a small but real improvement from a short run at lr 1e-5. (It
-scored 0.5/4 against Skill-0 Stockfish; beating the engine would need far more steps and, for real
-strength, look-ahead.)
+in ~160s with the KL leash bounded (0 → ~0.05).
+
+> **Correction (2026-12-21):** an earlier version of this note reported the 300-step run dropping
+> held-out centipawn-loss from "277.9 to 264.1, a small but real improvement". That claim does not
+> hold up and is withdrawn. It used an *unclamped* cp-loss (a single missed mate, ~10000cp, swamps a
+> 200-position mean), was *not* a paired comparison, and ran with the KL leash broken (see the fix
+> below). A corrected, paired evaluation of a much longer run (below) shows **no improvement.**
+
+**Fix (2026-12-21): the KL leash now actually trains.** In the first version `probs` was computed
+inside a `torch.no_grad()` block, so the KL term `Σ pᵢ·(log pᵢ − log pᵢ_ref)` had gradient
+`Σ pᵢ·∇log pᵢ = ∇(Σ pᵢ) = ∇1 = 0` — the `beta·KL` leash contributed nothing to the update. It did
+not show in the 300-step run (tiny lr, few steps) but matters over a long run, where the leash is
+what stops reward-hacking. `probs = logp.exp()` is now kept outside `no_grad` so it carries the
+gradient; a startup check backprops the KL term alone and asserts the gradient norm is non-zero
+(measured 0.115). The move sampler still uses a detached copy.
+
+### Longer run, honestly evaluated: 3000 GRPO steps gave no gain (2026-12-21)
+
+Ran a proper long GRPO run from the v2 model (3000 steps, batch 16, lr 1e-5, beta 0.02, judge
+Stockfish depth 10) on the GPU, with the KL fix above and a rebuilt evaluation. The evaluation now:
+clamps each position's cp-loss to 1000; reports median and blunder-rate (chosen move loses >200cp),
+not just the mean; grades at depth 12 (different from the depth-10 training judge); keeps separate
+val (for picking the checkpoint) and test (for the reported number) sets; and — the decisive
+measure — a **paired, deterministic** comparison of the pre-RL model against the RL model on the
+same 1000 positions, with Stockfish's hash cleared on every call so the number carries no noise
+(verified: a model against itself scores 1000/1000 identical, 0.0cp).
+
+**Result: no improvement.** On that paired test the RL model leaves the move unchanged in 721/1000
+positions; of the 279 it changes, 119 are better and 155 worse, a net **−7.6cp (slightly worse)**.
+A 40-game match vs Skill-0 Stockfish was 10.0 (pre-RL) vs 9.5 (RL) — a difference far inside the
+noise. Across the run, KL drifted to ~0.3 while held-out cp-loss never moved: a near-random walk,
+not learning.
+
+**Why:** the model already plays Stockfish's top move in most positions (median cp-loss 0), so most
+randomly-drawn training positions carry almost no signal while still nudging the weights around.
+Per-move Stockfish GRPO on *human-game* positions therefore mostly wanders. The fix is not to turn
+lr/beta knobs (that only rescales the noise) but to **train on positions that actually discriminate**
+— a pool of positions where the model blunders, including positions from its own games against
+Stockfish. That is the next run, still plain GRPO. The pre-RL v2 model remains the one served on the
+page; the RL checkpoints (`chess_gpt_rl.pt`, `chess_gpt_rl_best.pt`) are kept for comparison but not
+shipped.
 
 ## Looking inside the model — `Chess_GPT_Insight.ipynb` (2026-12-21)
 
@@ -244,7 +281,8 @@ page later (both run in the forward pass the page already does).
 
 ## Not yet verified
 
-- Whether a *long* GRPO run (far more than 300 steps) lowers centipawn-loss substantially and can
-  win against weak Stockfish.
+- Whether GRPO trained on a *hard-position pool* (positions where the model blunders, plus positions
+  from its own games vs Stockfish) lowers centipawn-loss — the next run. (A plain 3000-step run on
+  random human-game positions did not; see above.)
 - The Google Drive path (it only runs on Colab).
 - Mixed precision in v2 (GPU only).
