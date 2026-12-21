@@ -181,7 +181,70 @@ only the weights changed. The export passed the usual checks: `model.bin` is exa
 20,795,778 bytes (10,397,889 fp16 values, offsets contiguous), and the JavaScript forward pass
 loads it and returns a sane opening distribution (e4 45%, d4 31%, Nf3 12%, c4 7%) with no NaNs.
 
+## v3: reinforcement learning with GRPO — `Chess_GPT_RL.ipynb` (2026-12-21)
+
+A new, self-contained notebook that improves the trained v2 model with reinforcement learning,
+rather than more imitation. It uses **GRPO** (Group Relative Policy Optimization, the method
+DeepSeek used): in a position it samples a group of candidate moves from the model, has **Stockfish**
+score them, and nudges the model towards the moves that beat the group's average. No value/critic
+network — that is the point of GRPO over PPO.
+
+Kept deliberately small and explainable, in the style of the other notebooks:
+
+- Loads `chess_gpt_v2.pt` as the policy (vocab and config read from `model/model.json`, so the
+  317 MB dataset is not re-read) and keeps a frozen copy as the KL reference.
+- Reward is **per-move**: one Stockfish search of the parent position (`analyse(..., multipv,
+  root_moves)`), scored in centipawns from the mover's point of view.
+- Loss is GRPO at its honest minimum: because we take one gradient step per fresh batch, the PPO
+  ratio is always 1, so the clip and the "old policy" copy are dropped. What remains is
+  `-(advantage · log p(move)).mean() + beta · KL(policy ‖ frozen start)`, with the KL computed
+  **exactly** over the ~30 legal moves and the advantage divided by a floored group spread.
+- Trains on real positions sampled from `games.txt`; measures progress by mean centipawn-loss
+  against Stockfish on a held-out set, and plays a few games against a weak Stockfish.
+- Saves the result as `chess_gpt_rl.pt`; it does not touch the v1/v2 notebooks or the web model.
+
+Verified: the policy loads and reproduces the web page's move distribution to 0.1% (e4 45.4%,
+d4 30.9%, Nf3 11.8%, c4 6.8%); the GRPO step runs with the right gradient direction (a stub reward
+of "+1 for d4" drives p(d4) up from 30.9%); batching over mixed-length positions and the games.txt
+sampler run clean. The notebook also runs end to end with Stockfish 12 (0 errors): 300 GRPO steps
+in ~160s with the KL leash bounded (0 → ~0.05), and mean centipawn-loss on held-out positions
+dropping from **277.9 to 264.1** — a small but real improvement from a short run at lr 1e-5. (It
+scored 0.5/4 against Skill-0 Stockfish; beating the engine would need far more steps and, for real
+strength, look-ahead.)
+
+## Looking inside the model — `Chess_GPT_Insight.ipynb` (2026-12-21)
+
+A new, self-contained interpretability notebook that opens up the trained v2 model (no retraining,
+no chess engine). It runs top to bottom with 0 errors and renders its visuals as inline SVG boards.
+Four views:
+
+- **Attention** — which earlier moves the model consults when choosing its move, shaded onto the
+  board (recomputed by hand because the fused attention op hides the weights).
+- **Move-probability heatmap** — the model's whole shortlist painted onto the destination squares.
+- **Logit lens** — the chosen move emerging block by block. On the sample Najdorf, the favourite
+  move Be3 climbs 0.9% → 2.8% → 22.8% → 58.5% through the middle layers, i.e. the decision forms
+  with depth.
+- **World-model probes** — linear probes on the hidden state at the move-decision step, over 1,500
+  real positions, testing what is *linearly* decodable:
+
+  | concept (test accuracy) | best layer | majority baseline |
+  | --- | --- | --- |
+  | opponent's attack map (64 squares) | **86.6%** | 59.0% |
+  | side to move in check | 100.0% | 97.0% |
+  | ahead in material (control) | 89.3% | 89.3% |
+
+  The attack map reads out far above chance, even though the model is only ever shown static piece
+  placement, never what-attacks-what: it has built an internal representation of threats. Material,
+  used as a control, sits at baseline — a reminder the probes measure what is linearly decodable, not
+  everything the model "knows". The notebook also draws the model's internal "danger map" beside the
+  true one for the sample position.
+
+The move-probability heatmap and the attention overlay are the two views worth porting into the web
+page later (both run in the forward pass the page already does).
+
 ## Not yet verified
 
+- Whether a *long* GRPO run (far more than 300 steps) lowers centipawn-loss substantially and can
+  win against weak Stockfish.
 - The Google Drive path (it only runs on Colab).
 - Mixed precision in v2 (GPU only).
