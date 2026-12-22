@@ -309,6 +309,28 @@ outside the "simple, explainable" scope of these notebooks. **v2 stays the engin
 page.** The RL/distillation work, its honest negative result, and the evaluation harness (paired,
 deterministic, clamped) are kept as a documented experiment.
 
+## Live "look inside" subpage — `insight.html` (2026-12-22)
+
+Ported the interpretability views from `Chess_GPT_Insight.ipynb` to a new browser page linked from
+the play page ("Look inside the model →"). It runs on the same in-browser v2 model, with no engine
+and no extra downloads. You step through a famous game (Morphy's 1858 Opera Game) and at every
+position see three live views:
+
+- **What it looks at** — the attention from the decision step (any of the 6 layers, a slider),
+  shaded onto the destination square of each past move.
+- **What it considers** — every legal move's probability painted onto the square it moves to, plus
+  the ranked shortlist.
+- **How the decision forms** — the logit lens: the probability the model puts on its eventual move
+  after each of the 6 blocks, as a small bar chart, with the top move at each depth.
+
+Implementation: one new exported function `nextLogitsFull()` in `gpt.js` — the same forward pass as
+`nextLogits()` but it also returns each layer's decision-step attention and the output head applied
+to the residual after every block (the logit lens). The play page's hot path (`nextLogits`) is
+untouched. Verified in node against the live model: `nextLogitsFull`'s final logits match
+`nextLogits` exactly (max diff 0.0), attention rows sum to 1, and all 33 plies of the game render
+without error. The linear-probe "world model" view stays in the notebook for now (it needs trained
+probe weights shipped alongside the model).
+
 ## Looking inside the model — `Chess_GPT_Insight.ipynb` (2026-12-21)
 
 A new, self-contained interpretability notebook that opens up the trained v2 model (no retraining,

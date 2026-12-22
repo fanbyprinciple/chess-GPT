@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess GPT: look inside the model</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232f6f4f'/%3E%3Cpath d='M4 4h4v4H4zM8 8h4v4H8z' fill='%23ecdfc6'/%3E%3C/svg%3E">
+<meta name="description" content="See inside the tiny chess transformer: what it attends to, the moves it considers, how its decision forms layer by layer, and the world model it built on its own.">
+<style>
+  :root {
+    --bg: #f6f4ef; --panel: #ffffff; --ink: #1d1b16; --muted: #6b665c; --line: #dedad0;
+    --accent: #2f6f4f; --accent-ink: #ffffff; --sq-light: #ecdfc6; --sq-dark: #a97f5a;
+    --last: rgba(242, 201, 76, .5); --bar: #2f6f4f;
+    --attn: 242, 153, 74; --prob: 47, 111, 79; --danger: 217, 83, 79;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17171a; --panel: #212126; --ink: #ecebe6; --muted: #a09d94; --line: #36363d;
+            --accent: #5fb588; --accent-ink: #10231a; --bar: #5fb588; --prob: 95, 181, 136; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+  a { color: var(--accent); }
+  .back { font-size: .9rem; }
+  header h1 { margin: 10px 0 0; font-size: 1.7rem; letter-spacing: -.01em; }
+  header p { margin: 4px 0 20px; color: var(--muted); max-width: 66ch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+  #status { min-height: 2.2em; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px;
+            background: var(--panel); border: 1px solid var(--line); font-weight: 600; }
+  progress { width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
+
+  #board { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%;
+           border-radius: 8px; overflow: hidden; border: 1px solid var(--line); user-select: none; }
+  .sq { position: relative; aspect-ratio: 1; display: grid; place-items: center;
+        font-size: clamp(24px, 7.6vw, 46px); line-height: 1;
+        font-family: "Noto Sans Symbols2", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", serif; }
+  .sq.light { background: var(--sq-light); } .sq.dark { background: var(--sq-dark); }
+  .sq.last::before { content: ""; position: absolute; inset: 0; background: var(--last); }
+  .sq .overlay { position: absolute; inset: 0; pointer-events: none; }
+  .sq .val { position: absolute; bottom: 1px; right: 2px; font: 700 10px/1 system-ui, sans-serif;
+             color: #1a1a1a; background: rgba(255,255,255,.7); border-radius: 3px; padding: 0 1px; }
+  .piece { position: relative; pointer-events: none; z-index: 1; }
+  .piece.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 2px #000; }
+  .piece.b { color: #151515; text-shadow: 0 0 2px rgba(255, 255, 255, .55); }
+  .coord { position: absolute; font: 600 10px/1 system-ui, sans-serif; opacity: .6; color: #2b2116; pointer-events: none; z-index: 1; }
+  .coord.file { right: 3px; bottom: 2px; } .coord.rank { left: 3px; top: 2px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  button.btn { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+               background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.btn:hover:not(:disabled) { border-color: var(--accent); }
+  button.btn:disabled { opacity: .45; cursor: default; }
+  #plyLabel { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 10ch; }
+  input[type=range] { accent-color: var(--accent); }
+  #ply { width: 100%; margin-top: 10px; }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
+  .seg button { font: inherit; padding: 7px 12px; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .card p { margin: 0 0 8px; } .hint { color: var(--muted); font-size: .9rem; }
+  label.row { display: flex; align-items: center; gap: 10px; font-size: .92rem; }
+
+  .cands { list-style: none; margin: 0; padding: 0; }
+  .cands li { display: grid; grid-template-columns: 5.2em 1fr 3.4em; gap: 8px; align-items: center; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  .cands .mv { font-weight: 600; } .cands .mv.best { color: var(--accent); }
+  .cands .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .cands .fill { height: 100%; background: var(--bar); }
+  .cands .pct { text-align: right; color: var(--muted); font-size: .9rem; }
+
+  .lens { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; align-items: end; height: 150px; }
+  .lens .col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+  .lens .barwrap { width: 100%; flex: 1; display: flex; align-items: flex-end; }
+  .lens .bar { width: 100%; background: var(--bar); border-radius: 4px 4px 0 0; min-height: 2px; transition: height .2s; }
+  .lens .bar.final { background: var(--accent); outline: 2px solid var(--accent); }
+  .lens .lab { font-size: .72rem; color: var(--muted); text-align: center; line-height: 1.15; }
+  .lens .lab b { color: var(--ink); display: block; font-size: .8rem; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .85rem; color: var(--muted); margin-top: 8px; }
+  .legend .chip { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 72ch; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="back" href="./index.html">&larr; Back to playing</a>
+    <h1>Looking inside Chess GPT</h1>
+    <p>The play page shows <em>which</em> move the model picks. This page opens the box and asks <em>how</em> it decides. Step through a famous game (Morphy's 1858 "Opera Game") and watch, at every position, what the model attends to, the moves it is weighing, and how its choice forms through the six layers. Everything runs in your browser on the same model.</p>
+  </header>
+
+  <div id="status" role="status" aria-live="polite">Loading the model…<progress id="progress" max="1" value="0"></progress></div>
+
+  <div class="layout">
+    <section aria-label="Board">
+      <div id="board" role="img" aria-label="Chess board with the model's internals overlaid"></div>
+      <input type="range" id="ply" min="0" max="1" value="0" aria-label="Move">
+      <div class="controls">
+        <button class="btn" id="first">⏮</button>
+        <button class="btn" id="prev">◀ Prev</button>
+        <button class="btn" id="next">Next ▶</button>
+        <button class="btn" id="last">⏭</button>
+        <span id="plyLabel"></span>
+      </div>
+      <div class="controls" style="margin-top:14px">
+        <span class="seg" role="group" aria-label="Board overlay">
+          <button id="ovAttn" aria-pressed="true">Attention</button>
+          <button id="ovProb" aria-pressed="false">Move shortlist</button>
+          <button id="ovNone" aria-pressed="false">Just the board</button>
+        </span>
+      </div>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <aside>
+      <div class="card" id="attnCard">
+        <h2>1 · What it looks at</h2>
+        <p class="hint">For the move it is about to make, each <strong>destination square of a past move</strong> is shaded by how much the model attends to that move. Bright squares are the moves it is leaning on.</p>
+        <label class="row">Layer <input type="range" id="attnLayer" min="0" max="5" value="5" style="flex:1"> <span id="attnLayerLab">6 (last)</span></label>
+      </div>
+      <div class="card" id="probCard">
+        <h2>2 · What it is considering</h2>
+        <p class="hint">Every legal move's probability, painted onto the square it moves to — the model's whole shortlist at a glance.</p>
+        <ul class="cands" id="cands"></ul>
+      </div>
+      <div class="card">
+        <h2>3 · How the decision forms (logit lens)</h2>
+        <p class="hint">Apply the final output layer to the running vector after <em>each</em> of the six blocks: the probability it gives its eventual move, emerging with depth. Usually undecided early, committed by the middle.</p>
+        <div class="lens" id="lens"></div>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    <p><strong>What this shows.</strong> The model was only ever given a list of moves and a static picture of where the pieces stand — never the rules, never what attacks what. Yet it consults the structurally important earlier moves, and commits to an answer partway through its depth. The full write-up, including linear-probe evidence that it builds an internal "which squares are under attack" map on its own, is in <code>Chess_GPT_Insight.ipynb</code> in <a href="https://github.com/" id="repoLink">the repository</a>.</p>
+  </footer>
+</main>
+
+<script type="module">
+import { Chess } from './vendor/chess.js';
+import { loadModel, nextLogitsFull, rankMoves } from './gpt.js';
+import { gameFeatures } from './features.js';
+
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const $ = id => document.getElementById(id);
+const OPERA = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
+
+let model = null, ply = 0, overlay = 'attn', attnLayer = 5;
+const MAXPLY = OPERA.length - 1;   // last analysable position (before checkmate)
+$('ply').max = String(MAXPLY);
+
+if (location.hostname.endsWith('.github.io')) {
+  const user = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
+  if (repo) $('repoLink').href = `https://github.com/${user}/${repo}`;
+}
+
+function gameAt(n) { const g = new Chess(); for (let i = 0; i < n; i++) g.move(OPERA[i]); return g; }
+
+// analyse the position after `ply` half-moves (the side to move is choosing)
+function analyse() {
+  const g = gameAt(ply);
+  const played = g.history();
+  const legal = g.moves();
+  const feats = gameFeatures(g);
+  const ids = [model.START, ...played.map(mv => model.stoi.get(mv) ?? model.UNK)];
+  const full = nextLogitsFull(model, ids, feats);
+  const ranked = legal.length ? rankMoves(model, played, legal, feats) : [];
+  const hist = g.history({ verbose: true });
+  return { g, played, legal, hist, full, ranked };
+}
+
+const sqName = (f, r) => 'abcdefgh'[f] + (r + 1);
+
+function render() {
+  const a = analyse();
+  const { g, hist, full, ranked } = a;
+
+  // ---- board overlay values per square ----
+  const vals = {};  // square -> {v, label}
+  if (overlay === 'attn') {
+    const aL = full.attnLast[attnLayer];
+    let max = 1e-9;
+    const per = {};
+    for (let s = 1; s < full.T; s++) {         // s=0 is the <s> token, no move
+      const to = hist[s - 1]?.to; if (!to) continue;
+      per[to] = (per[to] || 0) + aL[s];
+    }
+    for (const k in per) max = Math.max(max, per[k]);
+    for (const k in per) vals[k] = { v: per[k] / max, raw: per[k] };
+  } else if (overlay === 'prob') {
+    let max = 1e-9;
+    const per = {};
+    for (const r of ranked) {
+      const mv = g.moves({ verbose: true }).find(m => m.san === r.move);
+      if (!mv) continue;
+      per[mv.to] = (per[mv.to] || 0) + r.p;
+    }
+    for (const k in per) max = Math.max(max, per[k]);
+    for (const k in per) vals[k] = { v: per[k] / max, raw: per[k] };
+  }
+
+  const last = hist[hist.length - 1];
+  const rgb = overlay === 'prob' ? 'var(--prob)' : 'var(--attn)';
+  const board = $('board');
+  const cells = [];
+  for (let rank = 7; rank >= 0; rank--) for (let file = 0; file < 8; file++) {
+    const sq = sqName(file, rank);
+    const piece = g.get(sq);
+    const el = document.createElement('div');
+    el.className = 'sq ' + ((file + rank) % 2 ? 'light' : 'dark');
+    if (last && (sq === last.from || sq === last.to)) el.classList.add('last');
+    const val = vals[sq];
+    if (val) {
+      const ov = document.createElement('div'); ov.className = 'overlay';
+      ov.style.background = `rgba(${rgb}, ${(0.12 + 0.78 * val.v).toFixed(3)})`;
+      el.append(ov);
+      el.title = `${sq}: ${(val.raw * 100).toFixed(1)}%`;
+      if (val.v > 0.18) { const t = document.createElement('span'); t.className = 'val'; t.textContent = Math.round(val.raw * 100); el.append(t); }
+    }
+    if (piece) { const s = document.createElement('span'); s.className = 'piece ' + piece.color; s.textContent = GLYPH[piece.type] + '︎'; el.append(s); }
+    if (file === 0) { const c = document.createElement('span'); c.className = 'coord rank'; c.textContent = rank + 1; el.append(c); }
+    if (rank === 0) { const c = document.createElement('span'); c.className = 'coord file'; c.textContent = 'abcdefgh'[file]; el.append(c); }
+    cells.push(el);
+  }
+  board.replaceChildren(...cells);
+
+  // ---- move stepper label ----
+  $('plyLabel').textContent = ply === 0 ? 'Start position' : `after ${ply % 2 ? Math.ceil(ply/2) + '.' : Math.ceil(ply/2) + '…'} ${OPERA[ply - 1]}`;
+  $('ply').value = String(ply);
+  $('first').disabled = $('prev').disabled = ply === 0;
+  $('last').disabled = $('next').disabled = ply === MAXPLY;
+
+  // ---- candidate shortlist ----
+  const bestSan = ranked.length ? ranked[0].move : null;
+  $('cands').replaceChildren(...ranked.slice(0, 6).map(r => {
+    const li = document.createElement('li');
+    const mv = document.createElement('span'); mv.className = 'mv' + (r.move === bestSan ? ' best' : ''); mv.textContent = r.move;
+    const track = document.createElement('span'); track.className = 'track';
+    const fill = document.createElement('span'); fill.className = 'fill'; fill.style.display = 'block'; fill.style.width = (r.p * 100).toFixed(1) + '%'; track.append(fill);
+    const pct = document.createElement('span'); pct.className = 'pct'; pct.textContent = (r.p * 100).toFixed(r.p < 0.1 ? 1 : 0) + '%';
+    li.append(mv, track, pct); return li;
+  }));
+
+  // ---- logit lens: p(final move) after each block ----
+  const legalIds = a.legal.map(mv => model.stoi.get(mv)).filter(i => i != null);
+  const softmaxP = (logits, id) => {
+    let max = -Infinity; for (const i of legalIds) if (logits[i] > max) max = logits[i];
+    let sum = 0; for (const i of legalIds) sum += Math.exp(logits[i] - max);
+    return Math.exp(logits[id] - max) / sum;
+  };
+  const topId = logits => { let b = legalIds[0], bv = -Infinity; for (const i of legalIds) if (logits[i] > bv) { bv = logits[i]; b = i; } return b; };
+  const finalId = model.stoi.get(bestSan);
+  const cols = [];
+  if (finalId != null) {
+    full.lens.forEach((lg, l) => cols.push({ lab: `L${l + 1}`, p: softmaxP(lg, finalId), top: model.moves[topId(lg)], final: false }));
+    cols.push({ lab: 'out', p: softmaxP(full.logits, finalId), top: bestSan, final: true });
+  }
+  $('lens').replaceChildren(...cols.map(c => {
+    const col = document.createElement('div'); col.className = 'col';
+    const bw = document.createElement('div'); bw.className = 'barwrap';
+    const bar = document.createElement('div'); bar.className = 'bar' + (c.final ? ' final' : '');
+    bar.style.height = (c.p * 100).toFixed(1) + '%'; bar.title = `${(c.p * 100).toFixed(1)}% on ${bestSan}`; bw.append(bar);
+    const lab = document.createElement('div'); lab.className = 'lab';
+    const b = document.createElement('b'); b.textContent = c.top; lab.append(b, document.createTextNode(c.lab));
+    col.append(bw, lab); return col;
+  }));
+
+  // ---- cards + legend reflect the chosen overlay ----
+  $('attnCard').style.opacity = overlay === 'attn' ? '1' : '.5';
+  $('probCard').style.opacity = overlay === 'prob' ? '1' : '.5';
+  $('legend').innerHTML = overlay === 'none' ? '' :
+    `<span><span class="chip" style="background:rgba(${overlay === 'prob' ? 'var(--prob)' : 'var(--attn)'},.85)"></span>${overlay === 'prob' ? 'higher probability the model puts on moving here' : 'more attention the model pays to that past move'}</span>`;
+}
+
+function setOverlay(o) {
+  overlay = o;
+  $('ovAttn').setAttribute('aria-pressed', String(o === 'attn'));
+  $('ovProb').setAttribute('aria-pressed', String(o === 'prob'));
+  $('ovNone').setAttribute('aria-pressed', String(o === 'none'));
+  render();
+}
+const go = n => { ply = Math.max(0, Math.min(MAXPLY, n)); render(); };
+$('first').onclick = () => go(0);
+$('prev').onclick = () => go(ply - 1);
+$('next').onclick = () => go(ply + 1);
+$('last').onclick = () => go(MAXPLY);
+$('ply').oninput = e => go(Number(e.target.value));
+$('ovAttn').onclick = () => setOverlay('attn');
+$('ovProb').onclick = () => setOverlay('prob');
+$('ovNone').onclick = () => setOverlay('none');
+$('attnLayer').oninput = e => { attnLayer = Number(e.target.value); $('attnLayerLab').textContent = attnLayer === 5 ? '6 (last)' : String(attnLayer + 1); if (overlay !== 'attn') setOverlay('attn'); else render(); };
+
+(async () => {
+  try {
+    model = await loadModel('./model', f => { $('progress').value = f; });
+    $('status').textContent = 'Stepping through Morphy vs. the Duke & Count, Paris 1858.';
+    render();
+  } catch (err) {
+    $('status').textContent = 'Could not load the model. ' + (err.message || err);
+  }
+})();
+</script>
+</body>
+</html>
