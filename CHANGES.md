@@ -309,6 +309,27 @@ outside the "simple, explainable" scope of these notebooks. **v2 stays the engin
 page.** The RL/distillation work, its honest negative result, and the evaluation harness (paired,
 deterministic, clamped) are kept as a documented experiment.
 
+## Home page: tokens-are-moves, made explicit — `index.html` (2026-12-22)
+
+Reworked the play page to make unmistakable that this model's tokens are **chess moves in
+notation, not text**, and to read as a hand-built project rather than a generated page.
+
+- **Hero** now leads with the point: a language model splits words into word-pieces; this one's
+  vocabulary is 10,433 tokens and nearly every one is a whole chess move — one move in notation
+  (`e4`, `Nf3`, `O-O`) is one token.
+- **New "What the model actually reads" section** — a live, chat-style token window below the board.
+  It shows the exact input tape for the game in progress: the `<s>` start token (a centred, dashed
+  "system" bubble) followed by one bubble per move — your moves right-aligned, the model's
+  left-aligned — each showing the SAN, its **index in the vocabulary** (e.g. `Nf3 #1829`), and a
+  plain-English gloss (`White knight g1→f3`). Makes concrete that `Nf3` is one indivisible symbol,
+  not the characters N/f/3. Built from `game.history({verbose})` + the model's `stoi`; `renderTape()`
+  is called from the existing `render()`, so it updates every move. Verified in node that real
+  openings resolve to true vocab ids (not `<unk>`) and that glosses read correctly, and rendered the
+  populated window headless to confirm the layout.
+- **Copy + footer** rewritten plainer and more specific (real figures: 7.7M params, 6 layers, 8
+  heads, 256 dims), with a subtle, unobtrusive note that the browser forward pass is a few hundred
+  lines of plain JavaScript with no libraries, written by hand after Karpathy's *Let's build GPT*.
+
 ## Live "look inside" subpage — `insight.html` (2026-12-22)
 
 Ported the interpretability views from `Chess_GPT_Insight.ipynb` to a new browser page linked from

@@ -75,7 +75,24 @@
   #moves .n { color: var(--muted); }
   #promo { display: none; gap: 8px; margin-top: 10px; align-items: center; }
   #promo.open { display: flex; }
-  footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 70ch; }
+  .tokens { margin-top: 4px; }
+  .tokens h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .tokens p { margin: 0 0 10px; max-width: 76ch; }
+  .tape { border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+          padding: 12px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; scroll-behavior: smooth; }
+  .tok { align-self: flex-start; max-width: min(82%, 480px); padding: 6px 11px; border-radius: 12px;
+         border: 1px solid var(--line); background: var(--panel); line-height: 1.25; }
+  .tok .san { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-weight: 700; font-size: .98rem; }
+  .tok .id { font: 600 .68rem/1 ui-monospace, Menlo, monospace; color: var(--muted); margin-left: 6px; }
+  .tok .gloss { display: block; font-size: .8rem; color: var(--muted); margin-top: 1px; }
+  .tok.you { align-self: flex-end; border-color: var(--accent); }
+  .tok.you .san { color: var(--accent); }
+  .tok.sys { align-self: center; text-align: center; background: transparent; border-style: dashed; }
+  .tapehint { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .key { display: inline-block; width: 22px; height: 12px; border-radius: 6px; border: 1px solid var(--line); vertical-align: -1px; }
+  .key.you { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 72ch; }
+  footer p { margin: 0 0 10px; }
   a { color: var(--accent); }
 </style>
 </head>
@@ -83,8 +100,9 @@
 <main>
   <header>
     <h1>Chess GPT</h1>
-    <p>A small GPT that has only ever read the <em>move lists</em> of elite Lichess games. It has never seen a board and nobody told it the rules. It runs entirely in your browser.</p>
-    <p style="margin-top:-12px"><a href="./insight.html"><strong>Look inside the model →</strong></a> See what it pays attention to, the moves it weighs, how its choice forms layer by layer, and the whole transformer pipeline for any move.</p>
+    <p>A small transformer that plays chess by prediction alone — no search, no engine. It has only ever read the <em>move-lists</em> of strong Lichess games; no one showed it a board or told it the rules. It runs entirely in your browser.</p>
+    <p style="margin-top:-12px">The catch worth knowing: it reads no text. Where a language model splits words into word-pieces, this model's vocabulary is <strong>10,433 tokens</strong> and nearly every one is a whole chess move — a single move in notation (<code>e4</code>, <code>Nf3</code>, <code>O-O</code>) is one token. <a href="#reads">See exactly what it reads&nbsp;↓</a></p>
+    <p style="margin-top:-6px"><a href="./insight.html"><strong>Look inside the model →</strong></a> Watch what it attends to, the moves it weighs, and how its choice forms layer by layer.</p>
   </header>
 
   <div class="layout">
@@ -128,9 +146,18 @@
     </aside>
   </div>
 
+  <section class="card tokens" id="reads" aria-label="What the model reads">
+    <h2>What the model actually reads</h2>
+    <p>A normal language model chops text into word-fragments. This one never sees text at all. Its vocabulary is <strong>10,433 tokens</strong>: three housekeeping markers and <strong>10,430 chess moves</strong> — every move it met in training, written in standard algebraic notation. <strong>One move is one token.</strong> <code>Nf3</code> is a single, indivisible symbol; it is no more made of the characters <code>N</code>, <code>f</code>, <code>3</code> than the word <em>cat</em> is made of the letter <em>c</em>.</p>
+    <p class="hint">Below is the exact sequence it is reading in the game on this page — its real input tape, one token per move, beginning with the <code>&lt;s&gt;</code> start-of-game token. Hover or tap any token for its plain meaning and its index in the vocabulary.</p>
+    <div id="tape" class="tape" role="log" aria-label="The model's token input, live"></div>
+    <p class="hint tapehint"><span class="key you"></span> your moves&nbsp;&nbsp; <span class="key gpt"></span> the model's&nbsp; — each bubble is one token, fed to the model in order.</p>
+  </section>
+
   <footer>
-    <p><strong>How it works.</strong> Every move (<code>e4</code>, <code>Nf3</code>, <code>O-O</code> …) is one token. The model reads the game so far and outputs a probability for every move it knows; the page keeps only the moves that are legal right now and picks one. That legality filter is the only chess knowledge that is not learned.</p>
-    <p><strong>What to expect.</strong> Sensible openings, plausible plans, and then blunders: it predicts what strong players usually play, it does not calculate. It is built from Andrej Karpathy's <em>Let's build GPT</em> notebook; the training notebook is in <a href="https://github.com/" id="repoLink">the repository</a>.</p>
+    <p><strong>How it works.</strong> The model reads the moves so far and returns a probability for every move in its vocabulary. The page keeps the ones that are legal in the position and samples from those — that legality filter is the only chess rule it is handed; everything else it inferred from games. Under the hood it is a 7.7-million-parameter transformer: six layers, eight attention heads, 256 dimensions.</p>
+    <p><strong>What to expect.</strong> Sensible openings, reasonable middlegame plans, and then the occasional blunder. It predicts what strong players tend to do; it does not calculate ahead.</p>
+    <p class="hint">Built from scratch, after Andrej Karpathy's <em>Let's build GPT</em>: the forward pass you are running right now — the embeddings, the attention, the softmax over moves — is a few hundred lines of plain JavaScript with no libraries, written by hand to match the trained model. Training notebooks and the full code are in <a href="https://github.com/" id="repoLink">the repository</a>.</p>
   </footer>
 </main>
 
@@ -142,6 +169,42 @@ import { gameFeatures } from './features.js';
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const NAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 const $ = id => document.getElementById(id);
+
+// Plain-English reading of one move, so each token in the live tape explains itself.
+function sanGloss(m) {
+  const side = m.color === 'w' ? 'White' : 'Black';
+  if (m.flags.includes('k')) return `${side} castles kingside`;
+  if (m.flags.includes('q')) return `${side} castles queenside`;
+  let s = `${side} ${NAME[m.piece]} ${m.from}→${m.to}`;
+  if (m.captured) s += `, takes ${NAME[m.captured]}`;
+  if (m.promotion) s += `, promotes to ${NAME[m.promotion]}`;
+  if (m.san.includes('#')) s += ' — checkmate';
+  else if (m.san.includes('+')) s += ' — check';
+  return s;
+}
+
+function tokEl(cls, san, gloss, id) {
+  const d = document.createElement('div'); d.className = 'tok ' + cls;
+  const top = document.createElement('div');
+  const s = document.createElement('span'); s.className = 'san'; s.textContent = san; top.append(s);
+  if (id != null) { const b = document.createElement('span'); b.className = 'id'; b.textContent = '#' + id; top.append(b); }
+  d.append(top);
+  if (gloss) { const g = document.createElement('span'); g.className = 'gloss'; g.textContent = gloss; d.append(g); }
+  d.title = gloss ? `token${id != null ? ' #' + id : ''}: ${san} = ${gloss}` : san;
+  return d;
+}
+
+// The exact sequence the model is reading: <s> then one token per move played.
+function renderTape() {
+  const tape = $('tape'); if (!tape) return;
+  const kids = [tokEl('sys', '<s>', 'start of game — the model begins here', model ? model.START : null)];
+  for (const m of game.history({ verbose: true })) {
+    const id = model && model.stoi.has(m.san) ? model.stoi.get(m.san) : null;
+    kids.push(tokEl(m.color === human ? 'you' : 'gpt', m.san, sanGloss(m), id));
+  }
+  tape.replaceChildren(...kids);
+  tape.scrollTop = tape.scrollHeight;
+}
 
 let model = null;
 let game = new Chess();
@@ -225,6 +288,7 @@ function render() {
   $('moves').scrollTop = $('moves').scrollHeight;
   $('undo').disabled = thinking || !model || sans.length === 0;
   $('promo').classList.toggle('open', !!pendingPromo);
+  renderTape();
   describeState();
 }
 
