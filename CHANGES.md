@@ -331,6 +331,40 @@ untouched. Verified in node against the live model: `nextLogitsFull`'s final log
 without error. The linear-probe "world model" view stays in the notebook for now (it needs trained
 probe weights shipped alongside the model).
 
+## Transformer-pipeline view on `insight.html` (2026-12-22)
+
+Added a fourth, full-width section to the "look inside" page — a live, clickable architecture
+diagram in the spirit of poloclub's *Transformer Explainer*, but for this model and this move.
+Driven by the same game stepper, so one position feeds every view. Left to right it shows:
+
+- **Input → Embed** — the three things summed into the move's input vector, as bars sized by their
+  L2 norm: the move token, its board position, and (v2 only) the board. The board vector is a sum of
+  66 learned square/side/castling vectors, so it is the largest by construction — captioned as such,
+  since the bar measures size, not importance. This is the one view the GPT-2 explainer has no
+  analogue for: our model is literally handed the board.
+- **Six transformer blocks** — each shows how hard its attention sub-block (‖sa‖) and its MLP (‖ff‖)
+  push the residual stream, on a shared scale, plus the logit-lens top move and confidence so far.
+  Click a block to open its detail.
+- **Block detail** — an 8-head × T attention heatmap at the decision step: each row a head, each
+  column a past move (with the `⟨s⟩` start token shown as its own first column, because heads often
+  "park" their attention there — a known sink, shown honestly rather than normalised away). Plus the
+  MLP's activity (fraction of the 1024 hidden units with pre-activation above zero).
+- **Read-out** — final LayerNorm + head → the softmax over legal moves.
+
+Implementation: extended `nextLogitsFull()` **in place** (no third copy of the forward pass) to also
+return, at the decision position: the per-head attention rows (`attnHeads`), the token/position/board
+embedding norms (`emb`), each block's `‖sa‖`/`‖ff‖`/`‖x‖` and MLP activity (`blocks`). `insight.html`
+now caches one forward pass per ply and reads the move ranking off those same logits, so the layer
+slider, overlay toggle and block clicks redraw with no recompute (previously every tick ran two full
+forward passes). Added an optional `#ply=N` deep-link. Verified: (1) node — final logits still match
+`nextLogits` exactly, every per-head row sums to 1, the per-head mean equals the old `attnLast`, and
+all plies incl. ply 0 (T=1) render without throwing; (2) PyTorch — `‖sa‖`, `‖ff‖` and the MLP active
+fraction at the decision step match forward hooks on `chess_gpt_v2.pt` to two decimals (e.g. block 1
+`sa=0.12 ff=4.92 act=24%`); (3) browser — rendered headless (Chrome), the in-browser trace reproduces
+the same numbers and the heatmap/bars draw correctly. One observation the view makes visible: early
+blocks move the stream mostly through the MLP (block 1 `‖ff‖≈5` vs `‖sa‖≈0.1`), and MLP activity
+falls with depth (24% → 6%).
+
 ## Looking inside the model — `Chess_GPT_Insight.ipynb` (2026-12-21)
 
 A new, self-contained interpretability notebook that opens up the trained v2 model (no retraining,

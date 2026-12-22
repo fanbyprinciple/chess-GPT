@@ -82,6 +82,45 @@
   .lens .lab b { color: var(--ink); display: block; font-size: .8rem; }
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .85rem; color: var(--muted); margin-top: 8px; }
   .legend .chip { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+
+  /* ---- architecture pipeline ---- */
+  .arch { margin-top: 4px; }
+  .pipe { display: flex; gap: 4px; align-items: stretch; overflow-x: auto; padding: 4px 2px 10px; }
+  .stage { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 9px; padding: 8px 9px; background: var(--bg);
+           min-width: 72px; display: flex; flex-direction: column; }
+  .stage h3 { margin: 0 0 5px; font-size: .62rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); white-space: nowrap; }
+  .stage .big { font-size: 1.1rem; font-weight: 700; line-height: 1.1; }
+  .stage .sub { font-size: .72rem; color: var(--muted); }
+  .stage.block { cursor: pointer; min-width: 92px; }
+  .stage.block:hover { border-color: var(--accent); }
+  .stage.block[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--panel); }
+  .arrow { display: flex; align-items: center; color: var(--muted); font-size: 1.1rem; padding: 0 1px; }
+  .embar { display: grid; grid-template-columns: 3.6em 1fr; gap: 4px 6px; align-items: center; font-size: .72rem; }
+  .embar .track { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .embar .track > span { display: block; height: 100%; background: var(--muted); }
+  .embar .track.brd > span { background: rgba(var(--prob), .9); }
+  .cbar { margin: 2px 0; font-size: .68rem; color: var(--muted); }
+  .cbar .track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .cbar .track > span { display: block; height: 100%; }
+  .cbar .track.sa > span { background: rgba(var(--attn), .9); }
+  .cbar .track.ff > span { background: rgba(var(--prob), .9); }
+  .stage .lensmini { margin-top: 5px; font-size: .72rem; }
+  .stage .lensmini b { color: var(--ink); }
+  .readout .mv { font-size: .8rem; display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+  .readout .mv.best { color: var(--accent); font-weight: 600; }
+
+  .drawer { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 6px; background: var(--panel); }
+  .drawer h3 { margin: 0 0 4px; font-size: .9rem; }
+  .heads { display: grid; gap: 2px; margin: 10px 0 4px; font-variant-numeric: tabular-nums; }
+  .heads .hd { display: grid; align-items: center; gap: 2px; }
+  .heads .lab { font-size: .68rem; color: var(--muted); white-space: nowrap; padding-right: 4px; }
+  .heads .cell { height: 15px; border-radius: 2px; background: var(--line); position: relative; }
+  .heads .colhead .lab { visibility: hidden; }
+  .heads .colhead .cell { background: transparent; font-size: .58rem; color: var(--muted); text-align: center;
+                          writing-mode: vertical-rl; transform: rotate(180deg); height: 42px; overflow: hidden; }
+  .mlpbar { display: grid; grid-template-columns: 7em 1fr 4em; gap: 8px; align-items: center; font-size: .8rem; margin-top: 8px; }
+  .mlpbar .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .mlpbar .track > span { display: block; height: 100%; background: var(--bar); }
   footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 72ch; }
 </style>
 </head>
@@ -135,6 +174,13 @@
     </aside>
   </div>
 
+  <section class="card arch" aria-label="Architecture">
+    <h2>4 · The whole pipeline, for this move</h2>
+    <p class="hint">Every stage the current position flows through, left to right, to produce the move above. The input is embedded, passes through six transformer blocks — each one reading earlier moves (attention) then thinking privately (MLP) — and the result is read out as a probability over legal moves. <strong>Click a block</strong> to see which earlier moves each of its eight attention heads looks at.</p>
+    <div class="pipe" id="pipe"></div>
+    <div class="drawer" id="drawer"></div>
+  </section>
+
   <footer>
     <p><strong>What this shows.</strong> The model was only ever given a list of moves and a static picture of where the pieces stand — never the rules, never what attacks what. Yet it consults the structurally important earlier moves, and commits to an answer partway through its depth. The full write-up, including linear-probe evidence that it builds an internal "which squares are under attack" map on its own, is in <code>Chess_GPT_Insight.ipynb</code> in <a href="https://github.com/" id="repoLink">the repository</a>.</p>
   </footer>
@@ -142,14 +188,14 @@
 
 <script type="module">
 import { Chess } from './vendor/chess.js';
-import { loadModel, nextLogitsFull, rankMoves } from './gpt.js';
+import { loadModel, nextLogitsFull } from './gpt.js';
 import { gameFeatures } from './features.js';
 
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const $ = id => document.getElementById(id);
 const OPERA = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
 
-let model = null, ply = 0, overlay = 'attn', attnLayer = 5;
+let model = null, ply = 0, overlay = 'attn', attnLayer = 5, selBlock = 5, cur = null;
 const MAXPLY = OPERA.length - 1;   // last analysable position (before checkmate)
 $('ply').max = String(MAXPLY);
 
@@ -159,65 +205,77 @@ if (location.hostname.endsWith('.github.io')) {
 }
 
 function gameAt(n) { const g = new Chess(); for (let i = 0; i < n; i++) g.move(OPERA[i]); return g; }
+const sqName = (f, r) => 'abcdefgh'[f] + (r + 1);
 
-// analyse the position after `ply` half-moves (the side to move is choosing)
-function analyse() {
-  const g = gameAt(ply);
+// One forward pass per position, cached — the slider, overlay toggle and block clicks
+// all redraw from this without recomputing. ranked is read off the same logits (no 2nd pass).
+const cache = new Map();
+function analyse(n) {
+  if (cache.has(n)) return cache.get(n);
+  const g = gameAt(n);
   const played = g.history();
   const legal = g.moves();
   const feats = gameFeatures(g);
   const ids = [model.START, ...played.map(mv => model.stoi.get(mv) ?? model.UNK)];
   const full = nextLogitsFull(model, ids, feats);
-  const ranked = legal.length ? rankMoves(model, played, legal, feats) : [];
   const hist = g.history({ verbose: true });
-  return { g, played, legal, hist, full, ranked };
+  const verbose = g.moves({ verbose: true });
+  const known = legal.filter(mv => model.stoi.has(mv));
+  let ranked;
+  if (!known.length) ranked = legal.map(move => ({ move, p: 1 / Math.max(legal.length, 1) }));
+  else {
+    const max = Math.max(...known.map(mv => full.logits[model.stoi.get(mv)]));
+    ranked = known.map(move => ({ move, p: Math.exp(full.logits[model.stoi.get(move)] - max) }));
+    const sum = ranked.reduce((a, r) => a + r.p, 0);
+    for (const r of ranked) r.p /= sum;
+    ranked.sort((a, b) => b.p - a.p);
+  }
+  const a = { g, played, legal, feats, hist, verbose, full, ranked };
+  cache.set(n, a); return a;
 }
 
-const sqName = (f, r) => 'abcdefgh'[f] + (r + 1);
+// p(the model's eventual move) and the top legal move read off the residual after each block.
+function lensCols(a) {
+  const legalIds = a.legal.map(mv => model.stoi.get(mv)).filter(i => i != null);
+  const bestSan = a.ranked.length ? a.ranked[0].move : null;
+  const finalId = bestSan != null ? model.stoi.get(bestSan) : null;
+  const softmaxP = (lg, id) => { let m = -Infinity; for (const i of legalIds) if (lg[i] > m) m = lg[i]; let s = 0; for (const i of legalIds) s += Math.exp(lg[i] - m); return Math.exp(lg[id] - m) / s; };
+  const topId = lg => { let b = legalIds[0], bv = -Infinity; for (const i of legalIds) if (lg[i] > bv) { bv = lg[i]; b = i; } return b; };
+  const cols = [];
+  if (finalId != null && legalIds.length) {
+    a.full.lens.forEach((lg, l) => cols.push({ lab: `L${l + 1}`, p: softmaxP(lg, finalId), top: model.moves[topId(lg)], final: false }));
+    cols.push({ lab: 'out', p: softmaxP(a.full.logits, finalId), top: bestSan, final: true });
+  }
+  return { cols, bestSan };
+}
 
-function render() {
-  const a = analyse();
+// ---- board, with the attention / move-probability overlay ----
+function renderBoard(a) {
   const { g, hist, full, ranked } = a;
-
-  // ---- board overlay values per square ----
-  const vals = {};  // square -> {v, label}
+  const vals = {};
   if (overlay === 'attn') {
-    const aL = full.attnLast[attnLayer];
-    let max = 1e-9;
-    const per = {};
-    for (let s = 1; s < full.T; s++) {         // s=0 is the <s> token, no move
-      const to = hist[s - 1]?.to; if (!to) continue;
-      per[to] = (per[to] || 0) + aL[s];
-    }
+    const aL = full.attnLast[attnLayer]; let max = 1e-9; const per = {};
+    for (let s = 1; s < full.T; s++) { const to = hist[s - 1]?.to; if (!to) continue; per[to] = (per[to] || 0) + aL[s]; }
     for (const k in per) max = Math.max(max, per[k]);
     for (const k in per) vals[k] = { v: per[k] / max, raw: per[k] };
   } else if (overlay === 'prob') {
-    let max = 1e-9;
-    const per = {};
-    for (const r of ranked) {
-      const mv = g.moves({ verbose: true }).find(m => m.san === r.move);
-      if (!mv) continue;
-      per[mv.to] = (per[mv.to] || 0) + r.p;
-    }
+    let max = 1e-9; const per = {};
+    for (const r of ranked) { const mv = a.verbose.find(m => m.san === r.move); if (!mv) continue; per[mv.to] = (per[mv.to] || 0) + r.p; }
     for (const k in per) max = Math.max(max, per[k]);
     for (const k in per) vals[k] = { v: per[k] / max, raw: per[k] };
   }
-
   const last = hist[hist.length - 1];
   const rgb = overlay === 'prob' ? 'var(--prob)' : 'var(--attn)';
-  const board = $('board');
   const cells = [];
   for (let rank = 7; rank >= 0; rank--) for (let file = 0; file < 8; file++) {
-    const sq = sqName(file, rank);
-    const piece = g.get(sq);
+    const sq = sqName(file, rank), piece = g.get(sq);
     const el = document.createElement('div');
     el.className = 'sq ' + ((file + rank) % 2 ? 'light' : 'dark');
     if (last && (sq === last.from || sq === last.to)) el.classList.add('last');
     const val = vals[sq];
     if (val) {
       const ov = document.createElement('div'); ov.className = 'overlay';
-      ov.style.background = `rgba(${rgb}, ${(0.12 + 0.78 * val.v).toFixed(3)})`;
-      el.append(ov);
+      ov.style.background = `rgba(${rgb}, ${(0.12 + 0.78 * val.v).toFixed(3)})`; el.append(ov);
       el.title = `${sq}: ${(val.raw * 100).toFixed(1)}%`;
       if (val.v > 0.18) { const t = document.createElement('span'); t.className = 'val'; t.textContent = Math.round(val.raw * 100); el.append(t); }
     }
@@ -226,17 +284,17 @@ function render() {
     if (rank === 0) { const c = document.createElement('span'); c.className = 'coord file'; c.textContent = 'abcdefgh'[file]; el.append(c); }
     cells.push(el);
   }
-  board.replaceChildren(...cells);
+  $('board').replaceChildren(...cells);
+  $('attnCard').style.opacity = overlay === 'attn' ? '1' : '.5';
+  $('probCard').style.opacity = overlay === 'prob' ? '1' : '.5';
+  $('legend').innerHTML = overlay === 'none' ? '' :
+    `<span><span class="chip" style="background:rgba(${overlay === 'prob' ? 'var(--prob)' : 'var(--attn)'},.85)"></span>${overlay === 'prob' ? 'higher probability the model puts on moving here' : 'more attention the model pays to that past move'}</span>`;
+}
 
-  // ---- move stepper label ----
-  $('plyLabel').textContent = ply === 0 ? 'Start position' : `after ${ply % 2 ? Math.ceil(ply/2) + '.' : Math.ceil(ply/2) + '…'} ${OPERA[ply - 1]}`;
-  $('ply').value = String(ply);
-  $('first').disabled = $('prev').disabled = ply === 0;
-  $('last').disabled = $('next').disabled = ply === MAXPLY;
-
-  // ---- candidate shortlist ----
-  const bestSan = ranked.length ? ranked[0].move : null;
-  $('cands').replaceChildren(...ranked.slice(0, 6).map(r => {
+// ---- candidate shortlist + logit-lens bar chart ----
+function renderAside(a) {
+  const { cols, bestSan } = lensCols(a);
+  $('cands').replaceChildren(...a.ranked.slice(0, 6).map(r => {
     const li = document.createElement('li');
     const mv = document.createElement('span'); mv.className = 'mv' + (r.move === bestSan ? ' best' : ''); mv.textContent = r.move;
     const track = document.createElement('span'); track.className = 'track';
@@ -244,21 +302,6 @@ function render() {
     const pct = document.createElement('span'); pct.className = 'pct'; pct.textContent = (r.p * 100).toFixed(r.p < 0.1 ? 1 : 0) + '%';
     li.append(mv, track, pct); return li;
   }));
-
-  // ---- logit lens: p(final move) after each block ----
-  const legalIds = a.legal.map(mv => model.stoi.get(mv)).filter(i => i != null);
-  const softmaxP = (logits, id) => {
-    let max = -Infinity; for (const i of legalIds) if (logits[i] > max) max = logits[i];
-    let sum = 0; for (const i of legalIds) sum += Math.exp(logits[i] - max);
-    return Math.exp(logits[id] - max) / sum;
-  };
-  const topId = logits => { let b = legalIds[0], bv = -Infinity; for (const i of legalIds) if (logits[i] > bv) { bv = logits[i]; b = i; } return b; };
-  const finalId = model.stoi.get(bestSan);
-  const cols = [];
-  if (finalId != null) {
-    full.lens.forEach((lg, l) => cols.push({ lab: `L${l + 1}`, p: softmaxP(lg, finalId), top: model.moves[topId(lg)], final: false }));
-    cols.push({ lab: 'out', p: softmaxP(full.logits, finalId), top: bestSan, final: true });
-  }
   $('lens').replaceChildren(...cols.map(c => {
     const col = document.createElement('div'); col.className = 'col';
     const bw = document.createElement('div'); bw.className = 'barwrap';
@@ -268,12 +311,110 @@ function render() {
     const b = document.createElement('b'); b.textContent = c.top; lab.append(b, document.createTextNode(c.lab));
     col.append(bw, lab); return col;
   }));
+}
 
-  // ---- cards + legend reflect the chosen overlay ----
-  $('attnCard').style.opacity = overlay === 'attn' ? '1' : '.5';
-  $('probCard').style.opacity = overlay === 'prob' ? '1' : '.5';
-  $('legend').innerHTML = overlay === 'none' ? '' :
-    `<span><span class="chip" style="background:rgba(${overlay === 'prob' ? 'var(--prob)' : 'var(--attn)'},.85)"></span>${overlay === 'prob' ? 'higher probability the model puts on moving here' : 'more attention the model pays to that past move'}</span>`;
+const stage = (title, body) => { const d = document.createElement('div'); d.className = 'stage'; const h = document.createElement('h3'); h.textContent = title; d.append(h); if (body) d.append(body); return d; };
+const arrow = () => { const a = document.createElement('div'); a.className = 'arrow'; a.textContent = '→'; return a; };
+
+// ---- the pipeline: input → embed → 6 blocks → read-out ----
+function renderArch(a) {
+  const { full } = a;
+  const { cols } = lensCols(a);
+  const pipe = $('pipe'); pipe.replaceChildren();
+
+  // input
+  { const body = document.createElement('div');
+    body.innerHTML = `<div class="big">${full.T - 1}</div><div class="sub">move${full.T - 1 === 1 ? '' : 's'} played<br>+ 1 start token</div>`;
+    pipe.append(stage('Input', body)); pipe.append(arrow()); }
+
+  // embedding: three summed inputs, bar length ∝ vector size
+  { const e = full.emb, mx = Math.max(e.tok, e.pos, e.board, 1e-9), body = document.createElement('div');
+    body.className = 'embar';
+    const row = (name, v, cls) => `<span>${name}</span><span class="track ${cls}"><span style="width:${(100 * v / mx).toFixed(0)}%"></span></span>`;
+    body.innerHTML = row('move', e.tok, '') + row('square', e.pos, '') + (e.board ? row('board', e.board, 'brd') : '');
+    const st = stage('Embed', body);
+    const note = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '5px';
+    note.textContent = e.board ? 'board is a sum of 66 vectors, so largest by design' : '';
+    st.append(note); pipe.append(st); pipe.append(arrow()); }
+
+  // six blocks — ‖sa‖ (attention) and ‖ff‖ (MLP) pushes into the residual, shared scale
+  const mxPush = Math.max(...full.blocks.flatMap(b => [b.saNorm, b.ffNorm]), 1e-9);
+  full.blocks.forEach((b, l) => {
+    const body = document.createElement('div');
+    const bar = (lab, v, cls) => `<div class="cbar">${lab} <div class="track ${cls}"><span style="width:${(100 * v / mxPush).toFixed(0)}%"></span></div></div>`;
+    body.innerHTML = bar('attn', b.saNorm, 'sa') + bar('mlp', b.ffNorm, 'ff');
+    const col = cols[l];
+    if (col) { const lm = document.createElement('div'); lm.className = 'lensmini'; lm.innerHTML = `<b>${col.top}</b> ${(col.p * 100).toFixed(0)}%`; body.append(lm); }
+    const st = stage('Block ' + (l + 1), body);
+    st.classList.add('block'); st.dataset.block = String(l);
+    st.setAttribute('role', 'button'); st.setAttribute('aria-pressed', String(l === selBlock));
+    pipe.append(st); pipe.append(arrow());
+  });
+
+  // read-out
+  { const body = document.createElement('div'); body.className = 'readout';
+    const best = a.ranked[0]?.move;
+    body.innerHTML = a.ranked.slice(0, 3).map(r => `<div class="mv${r.move === best ? ' best' : ''}"><span>${r.move}</span><span>${(r.p * 100).toFixed(0)}%</span></div>`).join('')
+      || '<div class="sub">—</div>';
+    pipe.append(stage('Read-out', body)); }
+}
+
+// ---- drawer: the selected block's eight attention heads at the decision step ----
+function renderDrawer(a) {
+  const { full, played, hist } = a, T = full.T, L = model.n_layer, H = model.n_head;
+  const l = Math.min(selBlock, L - 1);
+  const dr = $('drawer'); dr.replaceChildren();
+  const h = document.createElement('h3'); h.textContent = `Block ${l + 1}: where its ${H} attention heads look`;
+  const p = document.createElement('p'); p.className = 'hint';
+  p.innerHTML = `Each row is one head; each column is a past move (plus the start token <code>⟨s⟩</code>). Brighter = more of that head's attention, at the step where the model chooses its move. The start token is where a head often "parks" when it has nothing specific to fetch — a known quirk, not a bug.`;
+  dr.append(h, p);
+
+  const colLabel = s => s === 0 ? '⟨s⟩' : (played[s - 1] ?? '?');
+  const cols = `4.4em repeat(${T}, minmax(0, 1fr))`;  // columns live on each row, not the container
+  const grid = document.createElement('div'); grid.className = 'heads';
+  // header row of move labels
+  const head = document.createElement('div'); head.className = 'hd colhead';
+  head.style.display = 'grid'; head.style.gridTemplateColumns = cols;
+  const corner = document.createElement('span'); corner.className = 'lab'; corner.textContent = ''; head.append(corner);
+  for (let s = 0; s < T; s++) { const c = document.createElement('div'); c.className = 'cell'; c.textContent = colLabel(s); c.title = colLabel(s); head.append(c); }
+  grid.append(head);
+
+  for (let hd = 0; hd < H; hd++) {
+    const row = document.createElement('div'); row.className = 'hd';
+    row.style.display = 'grid'; row.style.gridTemplateColumns = cols;
+    const lab = document.createElement('span'); lab.className = 'lab'; lab.textContent = 'head ' + (hd + 1); row.append(lab);
+    const r = full.attnHeads[l][hd];
+    for (let s = 0; s < T; s++) {
+      const c = document.createElement('div'); c.className = 'cell';
+      const w = r[s];
+      c.style.background = `rgba(var(--attn), ${(0.04 + 0.96 * w).toFixed(3)})`;
+      c.title = `head ${hd + 1} → ${colLabel(s)}${s ? ' (' + (hist[s - 1]?.to || '') + ')' : ''}: ${(w * 100).toFixed(1)}%`;
+      row.append(c);
+    }
+    grid.append(row);
+  }
+  dr.append(grid);
+
+  const b = full.blocks[l];
+  const mlp = document.createElement('div'); mlp.className = 'mlpbar';
+  mlp.innerHTML = `<span>MLP activity</span><div class="track"><span style="width:${(b.mlpActive * 100).toFixed(0)}%"></span></div><span>${(b.mlpActive * 100).toFixed(0)}%</span>`;
+  mlp.title = `${(b.mlpActive * 100).toFixed(1)}% of this block's ${4 * model.n_embd} hidden units are active (pre-activation above zero) at the decision step`;
+  dr.append(mlp);
+  const note = document.createElement('p'); note.className = 'hint'; note.style.margin = '6px 0 0';
+  note.textContent = `After attention, the block's MLP fires ${(b.mlpActive * 100).toFixed(0)}% of its ${4 * model.n_embd} hidden units (mean output ${b.mlpMag.toFixed(2)}). Earlier blocks lean more on the MLP; later ones settle.`;
+  dr.append(note);
+}
+
+function renderStepper() {
+  $('plyLabel').textContent = ply === 0 ? 'Start position' : `after ${ply % 2 ? Math.ceil(ply / 2) + '.' : Math.ceil(ply / 2) + '…'} ${OPERA[ply - 1]}`;
+  $('ply').value = String(ply);
+  $('first').disabled = $('prev').disabled = ply === 0;
+  $('last').disabled = $('next').disabled = ply === MAXPLY;
+}
+
+function renderAll() {
+  cur = analyse(ply);
+  renderStepper(); renderBoard(cur); renderAside(cur); renderArch(cur); renderDrawer(cur);
 }
 
 function setOverlay(o) {
@@ -281,9 +422,9 @@ function setOverlay(o) {
   $('ovAttn').setAttribute('aria-pressed', String(o === 'attn'));
   $('ovProb').setAttribute('aria-pressed', String(o === 'prob'));
   $('ovNone').setAttribute('aria-pressed', String(o === 'none'));
-  render();
+  if (cur) renderBoard(cur);
 }
-const go = n => { ply = Math.max(0, Math.min(MAXPLY, n)); render(); };
+const go = n => { ply = Math.max(0, Math.min(MAXPLY, n)); renderAll(); };
 $('first').onclick = () => go(0);
 $('prev').onclick = () => go(ply - 1);
 $('next').onclick = () => go(ply + 1);
@@ -292,13 +433,21 @@ $('ply').oninput = e => go(Number(e.target.value));
 $('ovAttn').onclick = () => setOverlay('attn');
 $('ovProb').onclick = () => setOverlay('prob');
 $('ovNone').onclick = () => setOverlay('none');
-$('attnLayer').oninput = e => { attnLayer = Number(e.target.value); $('attnLayerLab').textContent = attnLayer === 5 ? '6 (last)' : String(attnLayer + 1); if (overlay !== 'attn') setOverlay('attn'); else render(); };
+$('attnLayer').oninput = e => { attnLayer = Number(e.target.value); $('attnLayerLab').textContent = attnLayer === 5 ? '6 (last)' : String(attnLayer + 1); if (overlay !== 'attn') setOverlay('attn'); else if (cur) renderBoard(cur); };
+$('pipe').onclick = e => {
+  const st = e.target.closest('.stage.block'); if (!st || !cur) return;
+  selBlock = Number(st.dataset.block);
+  for (const s of $('pipe').querySelectorAll('.stage.block')) s.setAttribute('aria-pressed', String(Number(s.dataset.block) === selBlock));
+  renderDrawer(cur);
+};
 
 (async () => {
   try {
     model = await loadModel('./model', f => { $('progress').value = f; });
     $('status').textContent = 'Stepping through Morphy vs. the Duke & Count, Paris 1858.';
-    render();
+    const m = /(?:^|[#&])ply=(\d+)/.exec(location.hash);   // optional deep-link, e.g. #ply=16
+    if (m) ply = Math.max(0, Math.min(MAXPLY, Number(m[1])));
+    renderAll();
   } catch (err) {
     $('status').textContent = 'Could not load the model. ' + (err.message || err);
   }
