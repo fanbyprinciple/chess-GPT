@@ -1,8 +1,8 @@
 {
   "title": "tiny-lichess (Elite 2200 and above)",
   "id": "fanbyprinciple/tiny-lichess",
-  "subtitle": "861,221 strong-player Lichess games as clean one-line SAN move-lists",
-  "description": "A compact, training-ready chess corpus: **861,221 games** between strong Lichess players, each stored as **one line of moves** in standard algebraic notation (SAN). No PGN headers, no clocks, no engine evaluations, no comments — just the moves, ready to tokenise.\n\n**\"tiny\" because one move is one token.** Unlike a character- or word-level text corpus, here the natural unit is a whole chess move (`e4`, `Nf3`, `O-O`, `exd5`, `e8=Q`, `Qxh7#`). The vocabulary is only about 10,000 distinct moves, so a small model can learn to play from this alone.\n\n## File\n\n- `games.txt` — one game per line, moves separated by single spaces. ~318 MB. Game length ranges from 10 to 600 plies (half-moves).\n\nExample line (one whole game):\n\n```\ne4 e5 Nf3 Nc6 Bb5 g6 O-O Bg7 c3 a6 Ba4 d6 d3 Ne7 d4 O-O Re1 b5 ...\n```\n\n## Where it comes from\n\nBuilt from the **Lichess Elite Database** (compiled by nikonoel from public lichess.org games), using the **three most recent published months**. The Elite Database keeps only games where one player is rated **2400+** and the opponent **2200+**, with bullet removed — so every line is strong, principled play. The PGNs are parsed down to one SAN move-list per game.\n\n## Updates\n\nThis dataset refreshes **automatically every quarter**. A GitHub Actions workflow in the project repository rebuilds `games.txt` from the latest published Elite months and pushes a new version here, so it keeps tracking recent strong play without manual work. See `.github/workflows/refresh-tiny-lichess.yml` and `scripts/build_tiny_lichess.py` in the repo below.\n\n## Quick start\n\n```python\n# one game is one line; one move is one token\ngames = [line.split() for line in open('/kaggle/input/tiny-lichess/games.txt')]\nvocab = sorted({mv for g in games for mv in g})      # ~10k distinct moves\nprint(len(games), 'games;', len(vocab), 'move-tokens')\n```\n\nTrain a causal model to predict the next move; at inference, mask the logits to the legal moves in the current position and sample. That legality mask is the only chess rule the model needs — everything else it learns from these games. The attached notebook walks through the whole pipeline from scratch.\n\n## Links\n\n- **Code, training notebooks & the build/update workflow:** https://github.com/fanbyprinciple/little-chess-transformer\n- **Live browser demo** (the trained model runs entirely in your browser): https://fanbyprinciple.github.io/little-chess-transformer/\n- **Source:** Lichess Elite Database — https://database.nikonoel.fr\n\n## License\n\nThe underlying Lichess games are public-domain (CC0); this derived move-list corpus is released **CC0-1.0**. Please credit lichess.org and the Lichess Elite Database compilation.",
+  "subtitle": "Elite Lichess games as SAN move-lists, plus ECO labels & a tokenized pack",
+  "description": "A compact, training-ready chess corpus: **861,221 games** between strong Lichess players, each stored as **one line of moves** in standard algebraic notation (SAN) — then enriched with our own derived layer.\n\n**\"tiny\" because one move is one token.** The natural unit here is a whole chess move (`e4`, `Nf3`, `O-O`, `exd5`, `e8=Q`, `Qxh7#`); the vocabulary is only ~10,000 distinct moves, so a small model can learn to play from this alone.\n\n## Files\n\n- `games.txt` — one game per line, moves space-separated, SAN (~318 MB). The raw corpus.\n- `openings.csv` — **our ECO classification**: one row per game (`game_id, n_plies, eco, opening, opening_plies`), the longest opening matched against the CC0 Lichess chess-openings book.\n- `move_vocab.json` — **our tokenizer**: every distinct move mapped to an integer id (3 special tokens + the moves), with `stoi`/`itos`.\n- `games_encoded.npy` — every game pre-encoded as `<s> id id ...` in one flat `uint16` array.\n- `game_offsets.npy` — `int32[n_games+1]`; game *g* is `games_encoded[offsets[g]:offsets[g+1]]`.\n- `split.npy` — `uint8[n_games]`, a fixed 95/5 train/validation split (seed 1337).\n\n## What's ours\n\nThe games are the public-domain Lichess Elite set (credited below). The **derived layer** — the opening labels, the move-level tokenizer, the pre-encoded integer corpus and the reproducible split — is produced by our open-source script (`scripts/enrich_games.py` in the repo) and regenerates on every refresh.\n\n## Where it comes from\n\nBuilt from the **Lichess Elite Database** (compiled by nikonoel from public lichess.org games), using the **three most recent published months** (one player 2400+, the opponent 2200+, bullet removed). PGNs are parsed down to one SAN move-list per game.\n\n## Updates\n\nRefreshes **automatically every quarter**: a GitHub Actions workflow rebuilds `games.txt` from the latest Elite months, regenerates the derived layer, and publishes a new version here.\n\n## Quick start\n\n```python\nimport json, numpy as np\nbase = '/kaggle/input/tiny-lichess/'\nenc  = np.load(base + 'games_encoded.npy')      # all games as <s> id id ...\noff  = np.load(base + 'game_offsets.npy')       # game g = enc[off[g]:off[g+1]]\nitos = json.load(open(base + 'move_vocab.json'))['itos']\ng = enc[off[0]:off[1]]\nprint(' '.join(itos[i] for i in g[1:]))         # first game, back to SAN\n```\n\nTrain a causal model to predict the next move; at inference, mask the logits to the legal moves and sample. The attached notebook builds the whole thing from scratch.\n\n## Links\n\n- **Code, notebooks & the build/enrich/update scripts:** https://github.com/fanbyprinciple/little-chess-transformer\n- **Live browser demo:** https://fanbyprinciple.github.io/little-chess-transformer/\n- **Source:** Lichess Elite Database — https://database.nikonoel.fr\n\n## License\n\nThe underlying Lichess games are public-domain (CC0); this derived move-list corpus and its derived layer are released **CC0-1.0**. Please credit lichess.org and the Lichess Elite Database compilation.",
   "licenses": [
     {
       "name": "CC0-1.0"
@@ -19,7 +19,57 @@
   "resources": [
     {
       "path": "games.txt",
-      "description": "The three most recent published months of the Lichess Elite Database: one game per line, moves separated by single spaces, standard algebraic notation (SAN)."
+      "description": "Raw corpus: one game per line, moves space-separated, standard algebraic notation (SAN)."
+    },
+    {
+      "path": "openings.csv",
+      "description": "Our ECO opening classification per game: game_id, n_plies, eco, opening, opening_plies.",
+      "schema": {
+        "fields": [
+          {
+            "name": "game_id",
+            "type": "integer",
+            "description": "Game index; matches the line order of games.txt and the order in games_encoded."
+          },
+          {
+            "name": "n_plies",
+            "type": "integer",
+            "description": "Number of half-moves (plies) in the game."
+          },
+          {
+            "name": "eco",
+            "type": "string",
+            "description": "ECO code of the deepest matched opening (e.g. C65)."
+          },
+          {
+            "name": "opening",
+            "type": "string",
+            "description": "Opening name (e.g. Ruy Lopez: Berlin Defense, Anti-Berlin Variation)."
+          },
+          {
+            "name": "opening_plies",
+            "type": "integer",
+            "description": "How many opening-book plies matched this game."
+          }
+        ]
+      }
+    },
+    {
+      "path": "move_vocab.json",
+      "description": "Our move-level tokenizer: stoi/itos over 3 special tokens + every distinct move."
+    },
+    {
+      "path": "games_encoded.npy",
+      "description": "Every game pre-encoded as <s> id id ... in one flat uint16 array."
+    },
+    {
+      "path": "game_offsets.npy",
+      "description": "int32[n_games+1]; game g is games_encoded[offsets[g]:offsets[g+1]]."
+    },
+    {
+      "path": "split.npy",
+      "description": "uint8[n_games]; fixed 95/5 train/validation split (0=train, 1=val), seed 1337."
     }
-  ]
+  ],
+  "userSpecifiedSources": "Lichess Elite Database (compiled by nikonoel) — https://database.nikonoel.fr ; derived from public lichess.org games."
 }

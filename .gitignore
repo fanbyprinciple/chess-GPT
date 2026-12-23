@@ -10,3 +10,6 @@ chess_gpt_v2.pt
 chess_gpt_v2_ckpt.pt
 *.pt
 kaggle_dataset/games.txt
+kaggle_dataset/openings.csv
+kaggle_dataset/move_vocab.json
+kaggle_dataset/*.npy

@@ -30,12 +30,15 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Kaggle CLI
-        run: pip install --quiet kaggle
+      - name: Install dependencies
+        run: pip install --quiet kaggle numpy
 
       - name: Build games.txt from the latest Lichess Elite months
         id: build
         run: python scripts/build_tiny_lichess.py
+
+      - name: Enrich — opening labels, tokenizer, encoded corpus, split
+        run: python scripts/enrich_games.py --games kaggle_dataset/games.txt --out kaggle_dataset
 
       - name: Publish a new version to Kaggle
         env:
