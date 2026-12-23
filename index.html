@@ -91,6 +91,44 @@
   .tapehint { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .key { display: inline-block; width: 22px; height: 12px; border-radius: 6px; border: 1px solid var(--line); vertical-align: -1px; }
   .key.you { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  /* hero: config read-out + a to-scale teaser bar */
+  .config { margin: 14px 0 8px; }
+  .config code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+                 color: var(--muted); background: var(--panel); border: 1px solid var(--line);
+                 border-radius: 8px; padding: 6px 10px; display: inline-block; line-height: 1.75; font-size: .9rem; }
+  .config code b { color: var(--ink); font-weight: 700; }
+  .herobar { display: inline-block; text-decoration: none; max-width: 62ch; width: 100%; margin-bottom: 4px; }
+  .herobar .bar { display: flex; height: 9px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); }
+  .herobar .bar i { display: block; height: 100%; }
+  .herobar small { color: var(--muted); font-size: .82rem; }
+  .herobar:hover small { color: var(--accent); }
+
+  /* parameter map */
+  .params h3 { margin: 22px 0 6px; font-size: .98rem; }
+  .pbar { display: flex; width: 100%; height: 42px; border-radius: 8px; overflow: hidden;
+          border: 1px solid var(--line); margin: 10px 0 14px; }
+  .pbar .pseg { height: 100%; display: flex; align-items: center; justify-content: center;
+                color: #fff; font-size: .74rem; font-weight: 600; letter-spacing: .01em;
+                border-right: 1px solid rgba(255,255,255,.3); min-width: 0; overflow: hidden; white-space: nowrap; }
+  .pbar .pseg:last-child { border-right: 0; }
+  .pbar .blk { background-color: #2f6f4f;
+    background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(16.666% - 1.5px),
+                      rgba(255,255,255,.4) calc(16.666% - 1.5px), rgba(255,255,255,.4) 16.666%); }
+  .plegend { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 20px; margin: 0; padding: 0; list-style: none; }
+  .plegend li { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; align-items: baseline; }
+  .plegend .sw { width: 12px; height: 12px; border-radius: 3px; align-self: start; margin-top: 4px; }
+  .plegend .nm { font-weight: 600; }
+  .plegend .ds { display: block; color: var(--muted); font-size: .85rem; margin-top: 1px; }
+  .plegend .ct { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; align-self: start; }
+  .blockmap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+              padding: 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .grp { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; }
+  .grp .cap { font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .mtx { border-radius: 4px; color: #fff; display: grid; place-items: center; text-align: center;
+         font: 700 .64rem/1.15 ui-monospace, Menlo, Consolas, monospace; padding: 0 2px; }
+  .flow { color: var(--muted); font-size: 1.05rem; align-self: center; }
+  .gate { font-size: .7rem; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px;
+          padding: 4px 7px; text-align: center; align-self: center; line-height: 1.2; }
   footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 72ch; }
   footer p { margin: 0 0 10px; }
   a { color: var(--accent); }
@@ -103,6 +141,13 @@
     <p>A small transformer that plays chess by prediction alone — no search, no engine. It has only ever read the <em>move-lists</em> of strong Lichess games; no one showed it a board or told it the rules. It runs entirely in your browser.</p>
     <p style="margin-top:-12px">The catch worth knowing: it reads no text. Where a language model splits words into word-pieces, this model's vocabulary is <strong>10,433 tokens</strong> and nearly every one is a whole chess move — a single move in notation (<code>e4</code>, <code>Nf3</code>, <code>O-O</code>) is one token. <a href="#reads">See exactly what it reads&nbsp;↓</a></p>
     <p style="margin-top:-6px"><a href="./insight.html"><strong>Look inside the model →</strong></a> Watch what it attends to, the moves it weighs, and how its choice forms layer by layer.</p>
+    <p class="config"><code>n_layer <b>6</b>&nbsp; · &nbsp;n_head <b>8</b>&nbsp; · &nbsp;n_embd <b>256</b>&nbsp; · &nbsp;vocab <b>10,433</b>&nbsp; · &nbsp;context <b>160</b>&nbsp; · &nbsp;<b>7,727,041</b> parameters</code></p>
+    <a class="herobar" href="#params" aria-label="Where the 7.7 million parameters live">
+      <span class="bar">
+        <i style="width:34.56%;background:#8a5a38"></i><i style="width:61.26%;background:#2f6f4f"></i><i style="width:3.50%;background:#3f6d8c"></i><i style="width:0.68%;background:#7a6aa0"></i>
+      </span>
+      <small>where those parameters live — token embedding, six blocks, the board&nbsp;↓</small>
+    </a>
   </header>
 
   <div class="layout">
@@ -152,6 +197,45 @@
     <p class="hint">Below is the exact sequence it is reading in the game on this page — its real input tape, one token per move, beginning with the <code>&lt;s&gt;</code> start-of-game token. Hover or tap any token for its plain meaning and its index in the vocabulary.</p>
     <div id="tape" class="tape" role="log" aria-label="The model's token input, live"></div>
     <p class="hint tapehint"><span class="key you"></span> your moves&nbsp;&nbsp; <span class="key gpt"></span> the model's&nbsp; — each bubble is one token, fed to the model in order.</p>
+  </section>
+
+  <section class="card params" id="params" aria-label="Where the parameters live">
+    <h2>Where the 7.7 million parameters live</h2>
+    <p>Everything the model knows is <strong>7,727,041</strong> numbers, each one nudged into place by training. They are not spread evenly. The band below is drawn to scale — each colour's width is its true share of the total.</p>
+    <div class="pbar" role="img" aria-label="Parameter breakdown: token embedding 35 percent, six transformer blocks 61 percent, board features 3.5 percent, everything else under 1 percent">
+      <span class="pseg" style="width:34.56%;background:#8a5a38" title="Token embedding — 2,670,848 parameters (34.6%)">Token embedding · 35%</span>
+      <span class="pseg blk" style="width:61.26%" title="Six transformer blocks — 4,733,952 parameters (61.3%), 788,992 each">Six blocks · 61%</span>
+      <span class="pseg" style="width:3.50%;background:#3f6d8c" title="Board features — 270,336 parameters (3.5%)"></span>
+      <span class="pseg" style="width:0.68%;background:#7a6aa0" title="Positions, final norm and head bias — 51,905 parameters (0.7%)"></span>
+    </div>
+    <ul class="plegend">
+      <li><span class="sw" style="background:#8a5a38"></span><span><span class="nm">Token embedding</span><span class="ds">one learned 256-number vector for every move in the vocabulary — and the very same matrix is turned around to read the answer back out (weight-tying), so these numbers do double duty.</span></span><span class="ct">2,670,848</span></li>
+      <li><span class="sw" style="background:#2f6f4f"></span><span><span class="nm">Six transformer blocks</span><span class="ds">attention, a two-layer MLP and two norms, stacked six deep — 788,992 parameters each. Two-thirds of every block is the MLP.</span></span><span class="ct">4,733,952</span></li>
+      <li><span class="sw" style="background:#3f6d8c"></span><span><span class="nm">Board features</span><span class="ds">66 facts about the position, each with 16 possible values, every one its own 256-vector added before the model moves. This is what makes it board-aware rather than move-list-only.</span></span><span class="ct">270,336</span></li>
+      <li><span class="sw" style="background:#7a6aa0"></span><span><span class="nm">Positions, final norm &amp; head bias</span><span class="ds">one vector per slot in the 160-token context, plus the small finishing touches before the move probabilities are read off.</span></span><span class="ct">51,905</span></li>
+    </ul>
+
+    <h3>Inside one block — to scale, repeated six times</h3>
+    <div class="blockmap">
+      <div class="grp"><span class="cap">in</span><div class="mtx" style="width:15px;height:46px;background:#6b665c" title="LayerNorm — 512 params (drawn oversized)">LN</div></div>
+      <span class="flow">→</span>
+      <div class="grp"><span class="cap">Q · K · V</span>
+        <div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Query projection — 256×256 = 65,536">256²</div>
+        <div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Key projection — 256×256 = 65,536">256²</div>
+        <div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Value projection — 256×256 = 65,536">256²</div>
+      </div>
+      <span class="gate">8-head<br>attention</span>
+      <span class="flow">→</span>
+      <div class="grp"><span class="cap">out proj</span><div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Attention output projection — 256×256 = 65,536">256²</div></div>
+      <span class="flow">⊕ →</span>
+      <div class="grp"><span class="cap">norm</span><div class="mtx" style="width:15px;height:46px;background:#6b665c" title="LayerNorm — 512 params (drawn oversized)">LN</div></div>
+      <span class="flow">→</span>
+      <div class="grp"><span class="cap">MLP up</span><div class="mtx" style="width:46px;height:184px;background:#3f6d8c" title="ff1 — 256→1024 = 262,144">256<br>↓<br>1024</div></div>
+      <span class="gate">GELU</span>
+      <div class="grp"><span class="cap">MLP down</span><div class="mtx" style="width:184px;height:46px;background:#3f6d8c" title="ff2 — 1024→256 = 262,144">1024 → 256</div></div>
+      <span class="flow">⊕</span>
+    </div>
+    <p class="hint">Each small square is one 256×256 weight matrix; the tall block and the wide block are the MLP, which stretches every move's 256 numbers out to 1,024 and folds them back — drawn at the same scale as the squares, so you can see it is the heaviest part. The thin norm strips hold just 256 numbers each and are shown far larger than life. Six of these in a row, then the token-embedding matrix read backwards turns the last vector into a probability for every move in the vocabulary.</p>
   </section>
 
   <footer>

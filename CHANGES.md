@@ -309,6 +309,33 @@ outside the "simple, explainable" scope of these notebooks. **v2 stays the engin
 page.** The RL/distillation work, its honest negative result, and the evaluation harness (paired,
 deterministic, clamped) are kept as a documented experiment.
 
+## Home page: a to-scale parameter map — `index.html` (2026-12-23)
+
+Added the model's dimensions to the hero and a "Where the 7.7 million parameters live" section, in
+the spirit of bbycroft.net/llm — a flat, to-scale map rather than a 3D walkthrough, to match the
+page's hand-built feel.
+
+- **Hero read-out.** A monospace, nanoGPT-style config line — `n_layer 6 · n_head 8 · n_embd 256 ·
+  vocab 10,433 · context 160 · 7,727,041 parameters` — followed by a thin, full-width stacked bar
+  (drawn to scale) that links down to the full map. "context 160" is deliberately in tokens (plies),
+  not moves.
+- **Proportional band + legend.** One full-width bar whose segment widths are each group's true
+  share of the 7,727,041 parameters: token embedding 34.6%, six transformer blocks 61.3% (shown with
+  six internal dividers), board features 3.5%, and positions + final norm + head bias 0.7%. The
+  legend gives the exact count and a plain description for each.
+- **"Inside one block" schematic.** The single 788,992-parameter block that repeats six times, drawn
+  to scale: Q/K/V and the output projection as four 256×256 squares, the MLP as a tall `ff1`
+  (256→1024) and a wide `ff2` (1024→256) at the same scale — so the eye sees that two-thirds of every
+  block is the MLP — with the two LayerNorms shown deliberately oversized and labelled as such.
+- **Weight-tying is stated honestly.** `tok_emb` and `head.w` are byte-identical in the export
+  (verified), so the embedding matrix is drawn once and the read-out is described as that same matrix
+  "turned around"; the 7.7M total counts those 2.67M weights once. `head.b` (10,433) is its own item.
+- **Verification.** A node check re-derives every figure from `model.json` and confirms the page's
+  hardcoded numbers match the model exactly (per-group and total = 7,727,041), that the four bar
+  widths sum to 100%, and that `tok_emb == head.w`. Rendered headless at 1040px and 700px to confirm
+  the layout and the sub-860px reflow. The section is static markup, so it paints before the model
+  loads.
+
 ## Home page: tokens-are-moves, made explicit — `index.html` (2026-12-22)
 
 Reworked the play page to make unmistakable that this model's tokens are **chess moves in
