@@ -1,0 +1,48 @@
+name: Refresh tiny-lichess dataset
+
+# Rebuilds kaggle_dataset/games.txt from the latest published Lichess Elite months
+# and publishes a new version of https://www.kaggle.com/datasets/fanbyprinciple/tiny-lichess
+#
+# Requires two repository secrets (Settings -> Secrets and variables -> Actions):
+#   KAGGLE_USERNAME  - your Kaggle username (fanbyprinciple)
+#   KAGGLE_KEY       - the "key" from a Kaggle API token (Account -> Create New API Token)
+
+on:
+  schedule:
+    - cron: "0 6 1 1,4,7,10 *"   # 06:00 UTC on the 1st of Jan, Apr, Jul, Oct (quarterly)
+  workflow_dispatch: {}          # also runnable on demand from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-tiny-lichess
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: pip install --quiet kaggle
+
+      - name: Build games.txt from the latest Lichess Elite months
+        id: build
+        run: python scripts/build_tiny_lichess.py
+
+      - name: Publish a new version to Kaggle
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          kaggle datasets version \
+            -p kaggle_dataset \
+            -m "Quarterly refresh: ${{ steps.build.outputs.months }} (${{ steps.build.outputs.games }} games, $(date -u +%Y-%m-%d))" \
+            --dir-mode skip

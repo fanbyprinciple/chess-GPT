@@ -9,3 +9,4 @@ chess_gpt_ckpt.pt
 chess_gpt_v2.pt
 chess_gpt_v2_ckpt.pt
 *.pt
+kaggle_dataset/games.txt
