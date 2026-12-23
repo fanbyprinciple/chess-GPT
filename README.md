@@ -3,7 +3,7 @@
 A small GPT that learned chess by reading the move lists of elite Lichess games, and a web page
 where you can play against it. The model runs entirely in the browser.
 
-**Play it:** https://fanbyprinciple.github.io/chess-GPT/
+**Play it:** https://fanbyprinciple.github.io/little-chess-transformer/
 
 It is Andrej Karpathy's [*Let's build GPT*](https://www.youtube.com/watch?v=kCc8FmEb1nY) notebook
 with three things changed: the dataset (Shakespeare → Lichess games), the encoder (one token per
@@ -54,8 +54,8 @@ openings and tactical blunders later on.
 
 ## Train your own model and put it on the page
 
-1. Open [`Chess_GPT_v2.ipynb` in Google Colab](https://colab.research.google.com/github/fanbyprinciple/chess-GPT/blob/main/Chess_GPT_v2.ipynb)
-   (or [v1](https://colab.research.google.com/github/fanbyprinciple/chess-GPT/blob/main/Chess_GPT.ipynb)).
+1. Open [`Chess_GPT_v2.ipynb` in Google Colab](https://colab.research.google.com/github/fanbyprinciple/little-chess-transformer/blob/main/Chess_GPT_v2.ipynb)
+   (or [v1](https://colab.research.google.com/github/fanbyprinciple/little-chess-transformer/blob/main/Chess_GPT.ipynb)).
 2. `Runtime → Change runtime type → T4 GPU`, then `Runtime → Run all`. Allow access to Google
    Drive when asked: training progress is saved there every 500 steps, so if the session
    disconnects you reconnect, `Run all` again, and it carries on from the last save.
